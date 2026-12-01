@@ -482,12 +482,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $installer = "Output/MetasequoiaIME_Setup_v$env:TARGET_VERSION.exe"
           $vi = (Get-Item -LiteralPath $installer).VersionInfo
-          Write-Host "$installer -> ProductName='$($vi.ProductName)' ProductVersion='$($vi.ProductVersion)'"
-          if ($vi.ProductName -ne 'Metasequoia IME zh-ja lite') {
-            throw "Installer ProductName mismatch: '$($vi.ProductName)'"
+          $productName = $vi.ProductName.Trim()
+          $productVersion = $vi.ProductVersion.Trim()
+          Write-Host "$installer -> ProductName='$productName' ProductVersion='$productVersion'"
+          if ($productName -ne 'Metasequoia IME zh-ja lite') {
+            throw "Installer ProductName mismatch: '$productName'"
           }
-          if ($vi.ProductVersion -ne "$env:TARGET_VERSION.0") {
-            throw "Installer ProductVersion mismatch: '$($vi.ProductVersion)'"
+          if ($productVersion -ne "$env:TARGET_VERSION.0") {
+            throw "Installer ProductVersion mismatch: '$productVersion'"
           }
 
       - name: Stage the installer for SignPath
