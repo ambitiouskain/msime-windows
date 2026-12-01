@@ -1,33 +1,25 @@
+#include "cloud/cloud_translation.h"
+#include "config/ime_config.h"
+#include "engine/contracts/assets/assets.h"
+#include "engine/core/runtime_paths.h"
+#include "english/english_ime.h"
+#include "global/globals.h"
 #include "ipc/event_listener.h"
+#include "ipc/ipc.h"
 #include "log/fanylog.h"
+#include "msimeui/DeviceResources.h"
+#include "session/session_factory.h"
+#include "utils/common_utils.h"
+#include "utils/single_instance.h"
 #include "window/ime_windows.h"
 #include <commctrl.h>
 #include <cstring>
+#include <fmt/xchar.h>
+#include <spdlog/spdlog.h>
 #include <string>
 #include <thread>
 #include <utility>
-#include "ipc/ipc.h"
-#include "config/ime_config.h"
-#include "clipboard/clipboard_history.h"
 #include <windows.h>
-#include <fmt/xchar.h>
-#include <spdlog/spdlog.h>
-#include "cloud/cloud_ime.h"
-#include "cloud/cloud_translation.h"
-#include "ai/ai_assistant.h"
-#include "english/english_ime.h"
-#include "mixed/mixed_candidates.h"
-#include "engine/neural/rescore_worker.h"
-#include "engine/contracts/assets/assets.h"
-#include "engine/core/runtime_paths.h"
-#include "engine/local_modes/radical_query.h"
-#include "global/globals.h"
-#include "utils/common_utils.h"
-#include "utils/hanzi_pinyin.h"
-#include "utils/single_instance.h"
-#include "session/session_factory.h"
-#include "statistics/stats_pipe.h"
-#include "voice-input/voice_input_service.h"
 
 namespace
 {
@@ -120,7 +112,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     // Initialize config
     InitImeConfig();
-    VoiceInput::Initialize();
     Global::candidate_ui.page_size = GetConfiguredCandidatePageSize();
 
     ::InitIpc();
@@ -139,6 +130,11 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
 
     if (!pipe_probe)
     {
+        // The candidate window, toolbar and tray menu are small and redraw only on input.
+        // A hardware device would keep the display driver (dozens of threads and tens of MB
+        // of private commit) resident for the whole session; WARP draws the same Direct2D
+        // output on the CPU.
+        msimeui::DeviceResources::SetSoftwareRendering(true);
         RegisterCandidateWindowMessage();
 
         WNDCLASSEX wcex;
@@ -163,7 +159,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     /* Short-lived TSF diagnostic batches; isolated from all control pipes. */
     std::thread tsf_diagnostic_pipe_listener(FanyNamedPipe::TsfDiagnosticPipeEventListenerLoopThread);
     /* Input statistics frames: one-shot per flush, validated before aggregation. */
-    std::thread stats_pipe_listener(MsimeStats::StatsPipeEventListenerLoopThread);
 
     if (pipe_probe)
     {
@@ -174,57 +169,20 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
         Sleep(INFINITE);
     }
 
-    CloudIme::Start([](const std::string &candidate, const std::string &pinyin, uint64_t generation) {
-        FanyNamedPipe::EnqueueCloudCandidate(candidate, pinyin, generation);
-    });
-    AiAssistant::Start([](const std::string &candidate, const std::string &identity, uint64_t generation) {
-        FanyNamedPipe::EnqueueAiCandidate(candidate, identity, generation);
-    });
-    // 神经整句重排：打分在引擎自己的后台线程上跑，算完通过这个回调回到任务队列，由队列去重查候选。
-    // 不 Start 什么线程——没开这个开关的用户不会平白多一条。
-    neural::RescoreWorker::instance().set_ready_callback([] { FanyNamedPipe::EnqueueRescoredCandidates(); });
-    EnglishIme::Start(
-        CommonUtils::get_ime_data_path() + "\\english.db",
-        [](std::vector<WordItem> candidates, const std::string &input, uint64_t generation) {
-            FanyNamedPipe::EnqueueEnglishCandidates(std::move(candidates), input, generation);
-        },
-        [](std::vector<EnglishIme::TranslationResult> results, uint64_t generation) {
-            FanyNamedPipe::EnqueueCandidateTranslations(std::move(results), generation);
-        });
+    EnglishIme::Start(CommonUtils::get_ime_data_path() + "\\english.db",
+                      [](std::vector<EnglishIme::TranslationResult> results, uint64_t generation) {
+                          FanyNamedPipe::EnqueueCandidateTranslations(std::move(results), generation);
+                      });
     CloudTranslation::Start(CommonUtils::get_ime_data_path() + "\\english.db",
                             [](std::vector<EnglishIme::TranslationResult> results, uint64_t generation) {
                                 FanyNamedPipe::EnqueueCandidateTranslations(std::move(results), generation, true);
                             });
-    MixedCandidates::Start(CommonUtils::get_ime_data_path() + "\\english.db",
-                           CommonUtils::get_ime_data_path() + "\\others.db",
-                           [](MixedCandidates::Result result, const std::string &input, uint64_t generation) {
-                               FanyNamedPipe::EnqueueMixedCandidates(std::move(result), input, generation);
-                           });
-    // U 模式第一次查询要解析十几万行的拆字表、加载 cpp-pinyin 词典，放在按键回复里会卡住 Shift+U
-    // 之后的第一个字母。没开这个模式的用户不多读这两份数据。
-    std::thread radical_warmup;
-    if (GetConfiguredRadicalModeEnabled())
-    {
-        radical_warmup = std::thread([] {
-            metasequoia::local_modes::preload_radical_table(
-                metasequoia::RuntimePaths::legacy().resource(metasequoia::assets::radical_decomposition));
-            (void)HanziPinyin::Engine();
-        });
-    }
-
     int ret = CreateCandidateWindow(hInstance);
-    if (radical_warmup.joinable())
-        radical_warmup.join();
 
     FanyNamedPipe::RegisterStatusSnapshotWindow(nullptr);
 
     EnglishIme::Stop();
     CloudTranslation::Stop();
-    MixedCandidates::Stop();
-    AiAssistant::Stop();
-    CloudIme::Stop();
-    ClipboardMonitor::Stop();
-    VoiceInput::Shutdown();
 
     pipe_running = false;
     pipe_queueCv.notify_one();
@@ -236,8 +194,6 @@ int CALLBACK WinMain(_In_ HINSTANCE hInstance, _In_ HINSTANCE /*hPrevInstance*/,
     to_tsf_worker_thread_pipe_listener.join();
     aux_pipe_listener.join();
     tsf_diagnostic_pipe_listener.join();
-    stats_pipe_listener.join();
-    MsimeStats::ShutdownStatsPipe();
 
     ::CloseIpc();
     CoUninitialize();

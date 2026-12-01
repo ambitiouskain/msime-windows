@@ -1,13 +1,13 @@
 #include "window_hook.h"
 #include "config/ime_config.h"
+#include "defines/defines.h"
+#include "defines/globals.h"
 #include "ime_windows.h"
+#include "log/ftb_diag_log.h"
 #include "settings/settings_launcher.h"
 #include "utils/window_utils.h"
-#include "window/floating_toolbar_presenter.h"
-#include "defines/globals.h"
-#include "defines/defines.h"
 #include "watchdog/watchdog_protocol.h"
-#include "log/ftb_diag_log.h"
+#include "window/floating_toolbar_presenter.h"
 #include <atomic>
 #include <fmt/xchar.h>
 #include <winuser.h>
@@ -87,15 +87,6 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         bool ctrl = IsKeyPressed(VK_CONTROL);
         bool alt = IsKeyPressed(VK_MENU);
         bool shift = IsKeyPressed(VK_SHIFT);
-        bool win = IsKeyPressed(VK_LWIN) || IsKeyPressed(VK_RWIN);
-
-        // Ctrl + Shift + Win + K opens the standalone screen keyboard. Consume the
-        // shortcut so the foreground application does not receive a stray K.
-        if (ctrl && shift && win && !alt && p->vkCode == 'K')
-        {
-            OpenKeyboardPanelApplication();
-            return 1;
-        }
 
         //
         // Ctrl + Shift + Alt + T to terminate
@@ -103,9 +94,7 @@ LRESULT CALLBACK LowLevelKeyboardProc(int nCode, WPARAM wParam, LPARAM lParam)
         if (ctrl && shift && alt && p->vkCode == 'T')
         {
             CloseSettingsApplication();
-            CloseEmojiPanelApplication();
-            CloseKeyboardPanelApplication();
-            CloseHandwritingPanelApplication();
+            ;
             ExitProcess(WatchdogProtocol::kStopExitCode);
         }
 

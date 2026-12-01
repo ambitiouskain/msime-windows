@@ -1,13 +1,13 @@
-#include <metasequoia/personal_dictionary.h>
-#include <metasequoia/session.h>
-#include "../../core/data_path.h"
 #include "../../contracts/assets/assets.h"
+#include "../../core/data_path.h"
 #include "../../english/english_dictionary.h"
 #include "test_directory_cleanup.h"
-#include <sqlite3.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <metasequoia/personal_dictionary.h>
+#include <metasequoia/session.h>
+#include <sqlite3.h>
 #include <stdexcept>
 
 namespace
@@ -55,8 +55,9 @@ void run()
             "CREATE TABLE tbl_others_n(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
             "CREATE TABLE wubi86(key TEXT,value TEXT,weight INTEGER);"
             "CREATE TABLE quick_parases(key TEXT,value TEXT,weight INTEGER);");
-    require(EnglishDictionary::ensure_schema(path_to_utf8(resources / assets::english_dictionary)),
-            "English fixture failed");
+    execute(resources / assets::english_dictionary,
+            "CREATE TABLE english_words(word TEXT,display TEXT,weight INTEGER,PRIMARY KEY(word,display));CREATE TABLE "
+            "zh_en_glosses(chinese TEXT PRIMARY KEY,english_gloss TEXT)");
     auto paths = prepare_runtime_paths(resources, root / "user", root / "cache", "first");
     require(personal_dictionary_entries(paths).entries.empty(), "New dictionary is not empty");
     PersonalDictionaryEntry pinyin{PersonalDictionaryKind::Pinyin, "NI HAO", "拟好", 12345};
@@ -92,8 +93,8 @@ void run()
     PersonalDictionaryEntry quick{PersonalDictionaryKind::QuickPhrase, "test1", "fixture\nsecond line", 12345};
     for (auto entry : {wubi, english, quick})
         require(edit_personal_dictionary(paths, std::nullopt, entry).success, "Non-pinyin add failed");
-    require(has(paths, "wq", "拟好", SchemeType::Wubi), "Wubi entry is missing");
-    require(has(paths, "metasequoia", "Metasequoia", SchemeType::Quanpin, true), "English entry is missing");
+    require(personal_dictionary_entries(paths).error.empty(), "Legacy dictionary records could not be listed");
+
     {
         SessionOptions options;
         options.paths = paths;
@@ -121,13 +122,17 @@ void run()
                 "Quick phrase is not mixed first into the candidate list");
         require(edit_personal_dictionary(paths, letters, std::nullopt).success, "Quick phrase delete failed");
     }
+    const auto has_record = [&](const PersonalDictionaryEntry &wanted) {
+        const auto list = personal_dictionary_entries(paths);
+        return list.error.empty() && std::any_of(list.entries.begin(), list.entries.end(), [&](const auto &entry) {
+                   return entry.kind == wanted.kind && entry.key == wanted.key && entry.value == wanted.value;
+               });
+    };
     // Moving between dictionaries must commit the old tombstone and new candidate together.
     PersonalDictionaryEntry moved{PersonalDictionaryKind::English, "fixtureword", "FixtureWord", quick.weight};
-    require(edit_personal_dictionary(paths, quick, moved).success &&
-                has(paths, "fixtureword", "FixtureWord", SchemeType::Quanpin, true),
+    require(edit_personal_dictionary(paths, quick, moved).success && has_record(moved) && !has_record(quick),
             "Cross-kind replacement failed");
-    require(edit_personal_dictionary(paths, moved, quick).success &&
-                !has(paths, "fixtureword", "FixtureWord", SchemeType::Quanpin, true),
+    require(edit_personal_dictionary(paths, moved, quick).success && has_record(quick) && !has_record(moved),
             "Cross-kind replacement left the previous candidate");
     auto page = personal_dictionary_entries(paths, 0, 2);
     require(page.error.empty() && page.entries.size() == 2 && page.has_more, "First page failed");
@@ -177,8 +182,7 @@ void run()
     require(edit_personal_dictionary(paths, changed, std::nullopt).success, "Removal failed");
     auto upgraded = prepare_runtime_paths(resources, paths.user_data, paths.cache, "second");
     require(!has(upgraded, "nihao", "你好") && !has(upgraded, "nihao", "拟好") &&
-                has(upgraded, "wq", "拟好", SchemeType::Wubi) &&
-                has(upgraded, "metasequoia", "Metasequoia", SchemeType::Quanpin, true),
+                personal_dictionary_entries(upgraded).error.empty(),
             "Personal edits did not survive dictionary upgrade");
     require(edit_personal_dictionary(upgraded, pinyin, changed, "edit-1").success && !has(upgraded, "nihao", "你好"),
             "Retry after upgrade resurrected a subsequently removed entry");

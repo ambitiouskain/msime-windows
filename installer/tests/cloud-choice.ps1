@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 function Resolve-Iscc {
@@ -35,6 +35,7 @@ try {
     $cases = @(
         @{ Name = 'fresh-default'; SameDir = $true; Previous = ''; Target = ''; Choice = '0'; Expected = 'false' },
         @{ Name = 'fresh-moved'; SameDir = $false; Previous = ''; Target = ''; Choice = '0'; Expected = 'false' },
+        @{ Name = 'fresh-legacy-choice-ignored'; SameDir = $true; Previous = ''; Target = ''; Choice = '1'; Expected = 'false' },
         @{ Name = 'target-existing'; SameDir = $false; Previous = ''; Target = 'true'; Choice = '0'; Expected = 'true' },
         @{ Name = 'upgrade-moved'; SameDir = $false; Previous = 'true'; Target = ''; Choice = '0'; Expected = 'true' },
         @{ Name = 'upgrade-in-place'; SameDir = $true; Previous = 'false'; Target = ''; Choice = '1'; Expected = 'false' },
@@ -51,10 +52,10 @@ try {
         $oldConfig = Join-Path $previous 'config.toml'
         $targetConfig = Join-Path $target 'config.toml'
         if ($case.Previous) {
-            [IO.File]::WriteAllText($oldConfig, "[general]`ncloud_candidates = $($case.Previous)`n")
+            [IO.File]::WriteAllText($oldConfig, "[translation]`nonline_enabled = $($case.Previous)`n")
         }
         if ($case.Target) {
-            [IO.File]::WriteAllText($targetConfig, "[general]`ncloud_candidates = $($case.Target)`n")
+            [IO.File]::WriteAllText($targetConfig, "[translation]`nonline_enabled = $($case.Target)`n")
         }
         $app = Join-Path $caseRoot 'app'
         $installLog = Join-Path $caseRoot 'install.log'
@@ -92,15 +93,15 @@ try {
             throw "$($case.Name): previous config was not moved"
         }
         $config = [IO.File]::ReadAllText($targetConfig)
-        if ($config -notmatch "(?m)^cloud_candidates = $($case.Expected)\r?$") {
-            $found = [regex]::Match($config, '(?m)^cloud_candidates[^\r\n]*').Value
+        if ($config -notmatch "(?m)^online_enabled = $($case.Expected)\r?$") {
+            $found = [regex]::Match($config, '(?m)^online_enabled[^\r\n]*').Value
             throw "$($case.Name): expected $($case.Expected), found [$found]"
         }
-        if ($case.Name -like 'fresh-*' -and $config -notmatch '云候选') {
+        if ($case.Name -like 'fresh-*' -and $config -notmatch 'zhja-lite') {
             throw "$($case.Name): fresh config lost UTF-8 text"
         }
     }
-    Write-Host "Cloud choice probe passed $($cases.Count) install scenarios"
+    Write-Host "Offline-default and config migration probe passed $($cases.Count) install scenarios"
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

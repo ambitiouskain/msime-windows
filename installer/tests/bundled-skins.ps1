@@ -1,4 +1,4 @@
-# 覆盖随包皮肤之前的备份逻辑跑在安装器的 Pascal 脚本里，只看 .iss 文本证明不了它对。
+﻿# 覆盖随包皮肤之前的备份逻辑跑在安装器的 Pascal 脚本里，只看 .iss 文本证明不了它对。
 # 这里把 msime_setup.iss 里的那几个函数原样抠出来，编进一个只在 InitializeSetup 里调用它们、
 # 数据目录指向临时目录的探针安装器，真跑一遍再看目录。
 $ErrorActionPreference = 'Stop'
@@ -88,7 +88,7 @@ end;
 
     & (Resolve-Iscc) /Q $probe
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed to compile the probe (exit code $LASTEXITCODE)" }
-    $process = Start-Process (Join-Path $work 'bundled-skin-probe.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru -Wait
+    $process = Start-Process (Join-Path $work 'bundled-skin-probe.exe') -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -PassThru -Wait -WindowStyle Hidden
     if (-not (Test-Path $resultPath)) { throw "Probe did not run (exit code $($process.ExitCode))" }
     if ([IO.File]::ReadAllText($resultPath) -ne 'ok') { throw 'BackupChangedBundledSkins reported an error' }
 

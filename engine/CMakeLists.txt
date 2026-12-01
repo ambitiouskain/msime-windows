@@ -43,38 +43,21 @@ set(METASEQUOIA_IME_ENGINE_SOURCES
     direct_helpcode/direct_resolver.cpp
     direct_helpcode/spelling_graph.cpp
     english/english_dictionary.cpp
-    japanese/japanese_matrix_search.cpp
-    japanese/japanese_sentence_decoder.cpp
-    japanese/romaji_converter.cpp
     local_modes/date_time_query.cpp
-    local_modes/emoji_query.cpp
     local_modes/jianpin_query.cpp
-    local_modes/kaomoji_query.cpp
     local_modes/local_database.cpp
     local_modes/quick_phrase_query.cpp
     local_modes/radical_query.cpp
     local_modes/symbol_query.cpp
     local_modes/v_mode_query.cpp
-    neural/sentence_model.cpp
-    neural/neural_decoder.cpp
-    neural/rescore_worker.cpp
-    providers/japanese_candidate_provider.cpp
     providers/pinyin_candidate_provider.cpp
     providers/provider_registry.cpp
-    providers/wubi_candidate_provider.cpp
     quanpin/engine.cpp
     quanpin/quanpin_dictionary.cpp
     quanpin/quanpin_query.cpp
     quanpin/quanpin_utils.cpp
-    quanpin/lattice_rerank.cpp
     quanpin/word_lattice.cpp
-    schemes/japanese_romaji_scheme.cpp
     schemes/quanpin_scheme.cpp
-    schemes/shuangpin_scheme.cpp
-    schemes/wubi_scheme.cpp
-    shuangpin/engine.cpp
-    shuangpin/shuangpin_custom_profile.cpp
-    shuangpin/shuangpin_dictionary.cpp
     shuangpin/shuangpin_profile.cpp
     shuangpin/shuangpin_query.cpp
     shuangpin/shuangpin_utils.cpp
@@ -98,19 +81,6 @@ set(METASEQUOIA_IME_ENGINE_SOURCES
     googlepinyinime-rev/src/share/utf16char.cpp
     googlepinyinime-rev/src/share/utf16reader.cpp
 )
-
-string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" MSIME_NEURAL_PROCESSOR)
-if(MSIME_NEURAL_PROCESSOR MATCHES "^(amd64|x86_64|x86|i[3-6]86)$")
-    if(MSVC)
-        list(APPEND METASEQUOIA_IME_ENGINE_SOURCES neural/int8_linear_avx2.cpp)
-        set_property(SOURCE neural/int8_linear_avx2.cpp APPEND PROPERTY COMPILE_OPTIONS /arch:AVX2)
-        set(MSIME_NEURAL_AVX2 1)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang|AppleClang)$")
-        list(APPEND METASEQUOIA_IME_ENGINE_SOURCES neural/int8_linear_avx2.cpp)
-        set_property(SOURCE neural/int8_linear_avx2.cpp APPEND PROPERTY COMPILE_OPTIONS -mavx2 -mfma)
-        set(MSIME_NEURAL_AVX2 1)
-    endif()
-endif()
 
 # The vendored decoder accepts UTF-8 paths. Adapt its namespace-local file IO to native
 # Windows paths without editing googlepinyinime-rev or changing the process locale.
@@ -140,9 +110,6 @@ target_include_directories(MetasequoiaImeEngine
 )
 
 target_compile_definitions(MetasequoiaImeEngine PRIVATE FMT_HEADER_ONLY=1 SPDLOG_FMT_EXTERNAL)
-if(MSIME_NEURAL_AVX2)
-    target_compile_definitions(MetasequoiaImeEngine PRIVATE MSIME_NEURAL_AVX2=1)
-endif()
 
 target_link_libraries(MetasequoiaImeEngine
     PUBLIC
@@ -198,12 +165,8 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME punctuation_contract COMMAND test_punctuation_contract)
 
-    add_executable(test_japanese_romaji tests/src/test_japanese_romaji.cpp)
     if(MSVC)
-        target_compile_options(test_japanese_romaji PRIVATE /utf-8)
     endif()
-    target_link_libraries(test_japanese_romaji PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME japanese_romaji COMMAND test_japanese_romaji)
 
     add_executable(test_platform_api tests/src/test_platform_api.cpp tests/src/test_public_session.cpp)
     target_link_libraries(test_platform_api PRIVATE MetasequoiaIme::Engine)
@@ -249,16 +212,7 @@ if(BUILD_TESTING)
     target_link_libraries(test_engine_smoke PRIVATE MetasequoiaIme::Engine)
     add_test(NAME engine_smoke COMMAND test_engine_smoke)
 
-    # 神经整句排序集成测试：需数据目录里备好 sentence-model*.safetensors，缺文件时优雅跳过。
-    add_executable(test_neural_sentence tests/src/test_neural_sentence.cpp)
-    target_link_libraries(test_neural_sentence PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME neural_sentence COMMAND test_neural_sentence)
 
-    if(MSIME_NEURAL_AVX2)
-        add_executable(test_neural_int8_linear tests/src/test_neural_int8_linear.cpp)
-        target_link_libraries(test_neural_int8_linear PRIVATE MetasequoiaIme::Engine)
-        add_test(NAME neural_int8_linear COMMAND test_neural_int8_linear)
-    endif()
 
     add_executable(test_input_session tests/src/test_input_session.cpp)
     target_compile_definitions(test_input_session PRIVATE METASEQUOIA_SKIP_FREQUENCY_TESTS)
@@ -270,40 +224,21 @@ if(BUILD_TESTING)
     target_link_libraries(test_frequency_input_session PRIVATE MetasequoiaIme::Engine)
     add_test(NAME frequency_input_session COMMAND test_frequency_input_session)
 
-    add_executable(test_direct_helpcode tests/src/test_direct_helpcode.cpp)
-    target_link_libraries(test_direct_helpcode PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME direct_helpcode COMMAND test_direct_helpcode)
 
-    add_executable(test_english_input_session tests/src/test_english_input_session.cpp)
-    target_link_libraries(test_english_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME english_input_session COMMAND test_english_input_session)
 
     add_executable(test_quick_phrase_input_session tests/src/test_quick_phrase_input_session.cpp)
     target_link_libraries(test_quick_phrase_input_session PRIVATE MetasequoiaIme::Engine)
     add_test(NAME quick_phrase_input_session COMMAND test_quick_phrase_input_session)
 
-    add_executable(test_mixed_expressive_input_session tests/src/test_mixed_expressive_input_session.cpp)
-    target_link_libraries(test_mixed_expressive_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME mixed_expressive_input_session COMMAND test_mixed_expressive_input_session)
 
-    add_executable(test_wubi_mixed_input_session tests/src/test_wubi_mixed_input_session.cpp)
-    target_link_libraries(test_wubi_mixed_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME wubi_mixed_input_session COMMAND test_wubi_mixed_input_session)
 
     add_executable(test_jianpin_input_session tests/src/test_jianpin_input_session.cpp)
     target_link_libraries(test_jianpin_input_session PRIVATE MetasequoiaIme::Engine)
     add_test(NAME jianpin_input_session COMMAND test_jianpin_input_session)
 
-    add_executable(test_temporary_input_session tests/src/test_temporary_input_session.cpp)
-    target_link_libraries(test_temporary_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME temporary_input_session COMMAND test_temporary_input_session)
 
-    add_executable(test_japanese_candidates tests/src/test_japanese_candidates.cpp)
     if(MSVC)
-        target_compile_options(test_japanese_candidates PRIVATE /utf-8)
     endif()
-    target_link_libraries(test_japanese_candidates PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME japanese_candidates COMMAND test_japanese_candidates)
 
     add_executable(test_local_modes tests/src/test_local_modes.cpp)
     target_link_libraries(test_local_modes PRIVATE MetasequoiaIme::Engine)
@@ -325,16 +260,6 @@ if(BUILD_TESTING)
     add_executable(eval_quanpin_sentence tests/src/eval_quanpin_sentence.cpp)
     target_link_libraries(eval_quanpin_sentence PRIVATE MetasequoiaIme::Engine)
 
-    # Run this benchmark by hand with the released dictionaries and neural models.
-    add_executable(bench_neural_rescore tests/src/bench_neural_rescore.cpp)
-    target_link_libraries(bench_neural_rescore PRIVATE MetasequoiaIme::Engine)
 
-    add_executable(test_online_input_session tests/src/test_online_input_session.cpp)
-    target_link_libraries(test_online_input_session PRIVATE MetasequoiaIme::Engine)
-    add_test(NAME online_input_session COMMAND test_online_input_session)
 endif()
 
-option(METASEQUOIA_IME_BUILD_VOICE "Build shared voice input capabilities" OFF)
-if(METASEQUOIA_IME_BUILD_VOICE)
-    add_subdirectory(voice)
-endif()

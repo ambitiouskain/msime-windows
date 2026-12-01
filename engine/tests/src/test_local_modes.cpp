@@ -1,21 +1,19 @@
+#include "../../core/data_path.h"
 #include "../../local_modes/date_time_query.h"
-#include "../../local_modes/emoji_query.h"
-#include "../../local_modes/kaomoji_query.h"
 #include "../../local_modes/quick_phrase_query.h"
 #include "../../local_modes/radical_query.h"
 #include "../../local_modes/symbol_query.h"
 #include "../../local_modes/v_mode_query.h"
-#include "../../core/data_path.h"
 
 #include <sqlite3.h>
 
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
-#include <cstdio>
 
 namespace
 {
@@ -340,184 +338,6 @@ int run_test()
                 corrupt_quick_phrases.diagnostic->find("private-corrupt") == std::string::npos,
             "A corrupt quick-phrase database lacked a privacy-safe diagnostic.");
 
-    const std::filesystem::path others_database = quick_phrase_directory / "others.db";
-    {
-        Database database(others_database);
-        database.execute("CREATE TABLE emoji_pinyin(key TEXT,emoji TEXT,sort_order INTEGER)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('xiaolian','😀',10)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('xiaolian','😄',20)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('xiaolian','😀',30)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('xl','😀',10)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('laugh','😀',10)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('xnlm','raw shuangpin match',40)");
-        // 长键 + 更靠前的目录位置，用来验证它不会压过精确命中。
-        database.execute("INSERT INTO emoji_pinyin VALUES('kuxiao','😅',5)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('ku','😢',93)");
-        database.execute("INSERT INTO emoji_pinyin VALUES('ku','😭',94)");
-        // 小鹤 xl 展开为 xiang；原始码 xl 精确命中简拼键（😀，目录更靠前）时不能压过它。
-        database.execute("INSERT INTO emoji_pinyin VALUES('xiang','🐘',50)");
-        database.execute("CREATE TABLE kaomoji(pinyin TEXT,jianpin TEXT,kaomoji TEXT,sort_order INTEGER)");
-        database.execute("INSERT INTO kaomoji VALUES('haixiu','hx','(*/ω＼*)',10)");
-        database.execute("INSERT INTO kaomoji VALUES('haixiu','hx','(^_^)',20)");
-        database.execute("INSERT INTO kaomoji VALUES('haixiu','hx','(*/ω＼*)',30)");
-        database.execute("INSERT INTO kaomoji VALUES('kiss','','( ˘ ³˘)♥',40)");
-        database.execute("INSERT INTO kaomoji VALUES('kind','','single prefix',50)");
-        // 长键 + 更靠前的目录位置，用来验证它不会压过精确命中。
-        database.execute("INSERT INTO kaomoji VALUES('bai','','exact match',146)");
-        database.execute("INSERT INTO kaomoji VALUES('baifo','','longer key',140)");
-        // 单音节条目的简拼只有一个字母：打 k 时它精确命中 jianpin，但不该因此排到全拼前缀命中前面。
-        database.execute("INSERT INTO kaomoji VALUES('ku','k','jianpin initial',60)");
-        database.execute("CREATE TABLE symbol_code(code TEXT,symbol TEXT,sort_order INTEGER,mixed INTEGER)");
-        database.execute("INSERT INTO symbol_code VALUES('xl','α',10,1)");
-        database.execute("INSERT INTO symbol_code VALUES('xl','β',11,1)");
-        // 更长的编码目录位置更靠前，用来验证整串命中和短编码排在前面。
-        database.execute("INSERT INTO symbol_code VALUES('xlc','𝛂',5,1)");
-        database.execute("INSERT INTO symbol_code VALUES('xld','Α',12,1)");
-        database.execute("INSERT INTO symbol_code VALUES('xld','α',13,1)");
-        database.execute("INSERT INTO symbol_code VALUES('alpha','α',100,1)");
-        database.execute("INSERT INTO symbol_code VALUES('yi','一',20,0)");
-        database.execute("INSERT INTO symbol_code VALUES('yi','①',21,0)");
-    }
-
-    const auto emoji = metasequoia::local_modes::query_emoji("XIAOLIAN", SchemeType::Quanpin, others_database, 10);
-    require(!emoji.diagnostic.has_value() && emoji.candidates.size() == 2 && emoji.candidates[0].word == "😀" &&
-                emoji.candidates[1].word == "😄" && emoji.candidates[0].pinyin == "xiaolian" &&
-                emoji.candidates[0].source == CandidateSource::Emoji,
-            "Emoji lookup did not normalize, order, or deduplicate full-pinyin matches.");
-    require(
-        metasequoia::local_modes::query_emoji("xl", SchemeType::Quanpin, others_database, 10).candidates.front().word ==
-                "😀" &&
-            metasequoia::local_modes::query_emoji("laugh", SchemeType::Quanpin, others_database, 10)
-                    .candidates.front()
-                    .word == "😀",
-        "Emoji lookup did not support jianpin and English keywords.");
-    const auto shuangpin_emoji =
-        metasequoia::local_modes::query_emoji("xnlm", SchemeType::Shuangpin, others_database, 10);
-    require(shuangpin_emoji.candidates.size() == 3 && shuangpin_emoji.candidates[0].word == "😀" &&
-                shuangpin_emoji.candidates[1].word == "😄" &&
-                shuangpin_emoji.candidates[2].word == "raw shuangpin match",
-            "Emoji lookup did not merge raw and Xiaohe-shuangpin prefixes in catalog order.");
-    require(
-        metasequoia::local_modes::query_emoji("xiaolian", SchemeType::Quanpin, others_database, 1).candidates.size() ==
-                1 &&
-            metasequoia::local_modes::query_emoji("", SchemeType::Quanpin, others_database, 10).candidates.empty() &&
-            metasequoia::local_modes::query_emoji("bad1", SchemeType::Quanpin, others_database, 10)
-                .candidates.empty() &&
-            metasequoia::local_modes::query_emoji("x", SchemeType::Quanpin, others_database, 0).candidates.empty(),
-        "Emoji lookup did not honor its validation and limit rules.");
-
-    // 精确命中要排在「更长的键」前面：ku 必须先是 😢，而不是 kuxiao（苦笑）的 😅。见 issue 反馈「打 ku 出流汗」。
-    const auto exact_first = metasequoia::local_modes::query_emoji("ku", SchemeType::Quanpin, others_database, 10);
-    require(exact_first.candidates.size() == 3 && exact_first.candidates[0].word == "😢" &&
-                exact_first.candidates[1].word == "😭" && exact_first.candidates[2].word == "😅",
-            "Emoji lookup did not rank an exact key match above a longer prefix match.");
-    // 混输取 3 条时，精确命中不能被前缀命中的 LIMIT 截掉。
-    const auto exact_first_limited =
-        metasequoia::local_modes::query_emoji("ku", SchemeType::Quanpin, others_database, 3);
-    require(exact_first_limited.candidates.size() == 3 && exact_first_limited.candidates[0].word == "😢" &&
-                exact_first_limited.candidates[2].word == "😅",
-            "Emoji lookup dropped an exact key match when the prefix tier filled the limit.");
-    // 双拼下只有展开后的全拼参与精确提级，原始码的精确命中按目录顺序排在后面。
-    const auto shuangpin_exact_first =
-        metasequoia::local_modes::query_emoji("xl", SchemeType::Shuangpin, others_database, 10);
-    require(shuangpin_exact_first.candidates.size() == 2 && shuangpin_exact_first.candidates[0].word == "🐘" &&
-                shuangpin_exact_first.candidates[1].word == "😀",
-            "Emoji lookup let a raw shuangpin exact match outrank the expanded full pinyin.");
-
-    // 混输只认整串精确命中：ku 不带出 kuxiao 的 😅，xiao 这样的前缀什么都不出。
-    using metasequoia::local_modes::query_mixed_emoji;
-    const auto mixed_exact = query_mixed_emoji("KU", SchemeType::Quanpin, others_database, 3);
-    require(!mixed_exact.diagnostic.has_value() && mixed_exact.candidates.size() == 2 &&
-                mixed_exact.candidates[0].word == "😢" && mixed_exact.candidates[1].word == "😭",
-            "Mixed emoji lookup did not return only exact key matches in catalog order.");
-    require(query_mixed_emoji("xiao", SchemeType::Quanpin, others_database, 3).candidates.empty() &&
-                query_mixed_emoji("xiaolia", SchemeType::Quanpin, others_database, 3).candidates.empty(),
-            "Mixed emoji lookup matched a key by prefix.");
-    // 双拼下只查展开后的全拼：xl → xiang 出 🐘，原始码 xl 的简拼键不算。
-    const auto mixed_shuangpin = query_mixed_emoji("xl", SchemeType::Shuangpin, others_database, 3);
-    require(mixed_shuangpin.candidates.size() == 1 && mixed_shuangpin.candidates[0].word == "🐘",
-            "Mixed emoji lookup let a raw shuangpin code match a jianpin key.");
-
-    const auto kaomoji = metasequoia::local_modes::query_kaomoji("HAIXIU", SchemeType::Quanpin, others_database, 10);
-    require(!kaomoji.diagnostic.has_value() && kaomoji.candidates.size() == 2 &&
-                kaomoji.candidates[0].word == "(*/ω＼*)" && kaomoji.candidates[1].word == "(^_^)" &&
-                kaomoji.candidates[0].pinyin == "haixiu" && kaomoji.candidates[0].source == CandidateSource::Kaomoji,
-            "Kaomoji lookup did not normalize, order, or deduplicate full-pinyin matches.");
-    require(
-        metasequoia::local_modes::query_kaomoji("hx", SchemeType::Quanpin, others_database, 10)
-                    .candidates.front()
-                    .word == "(*/ω＼*)" &&
-            metasequoia::local_modes::query_kaomoji("kiss", SchemeType::Quanpin, others_database, 10)
-                    .candidates.front()
-                    .word == "( ˘ ³˘)♥" &&
-            !metasequoia::local_modes::query_kaomoji("k", SchemeType::Quanpin, others_database, 10).candidates.empty(),
-        "Kaomoji lookup did not support jianpin, English, and single-letter prefixes.");
-    const auto shuangpin_kaomoji =
-        metasequoia::local_modes::query_kaomoji("hx", SchemeType::Shuangpin, others_database, 10);
-    require(shuangpin_kaomoji.candidates.size() == 2 && shuangpin_kaomoji.candidates.front().word == "(*/ω＼*)",
-            "Kaomoji lookup did not expand Xiaohe shuangpin or deduplicate merged matches.");
-
-    // 精确命中排在更长键之前：bai 必须先是自己的键，而不是 baifo 的目录位置更靠前的那条。
-    const auto kaomoji_exact_first =
-        metasequoia::local_modes::query_kaomoji("bai", SchemeType::Quanpin, others_database, 10);
-    require(kaomoji_exact_first.candidates.size() == 2 && kaomoji_exact_first.candidates[0].word == "exact match" &&
-                kaomoji_exact_first.candidates[1].word == "longer key",
-            "Kaomoji lookup did not rank an exact key match above a longer prefix match.");
-    require(metasequoia::local_modes::query_kaomoji("bai", SchemeType::Quanpin, others_database, 1)
-                    .candidates.front()
-                    .word == "exact match",
-            "Kaomoji lookup dropped an exact key match when the prefix tier filled the limit.");
-    const auto kaomoji_initial = metasequoia::local_modes::query_kaomoji("k", SchemeType::Quanpin, others_database, 10);
-    require(kaomoji_initial.candidates.size() == 3 && kaomoji_initial.candidates[0].word == "( ˘ ³˘)♥" &&
-                kaomoji_initial.candidates[1].word == "single prefix" &&
-                kaomoji_initial.candidates[2].word == "jianpin initial",
-            "Kaomoji lookup let a jianpin exact match outrank full-pinyin prefix matches.");
-
-    // S 模式：整串命中的编码在前，其余前缀命中按编码长短；同一符号只出现一次。
-    const auto symbols = metasequoia::local_modes::query_symbols("XL", others_database, 200);
-    require(!symbols.diagnostic.has_value() && symbols.candidates.size() == 4 && symbols.candidates[0].word == "α" &&
-                symbols.candidates[1].word == "β" && symbols.candidates[2].word == "𝛂" &&
-                symbols.candidates[3].word == "Α" && symbols.candidates[0].pinyin == "xl" &&
-                symbols.candidates[0].source == CandidateSource::Symbol,
-            "Symbol lookup did not normalize, order, or deduplicate code matches.");
-    require(metasequoia::local_modes::query_symbols("xl", others_database, 1).candidates.size() == 1 &&
-                metasequoia::local_modes::query_symbols("", others_database, 10).candidates.empty() &&
-                metasequoia::local_modes::query_symbols("x'l", others_database, 10).candidates.empty() &&
-                metasequoia::local_modes::query_symbols("yi", others_database, 10).candidates.size() == 2,
-            "Symbol lookup did not honor its validation and limit rules.");
-    // 混输只认整串精确命中、且标了可混输的行：xl 不带出 xlc，没标可混输的行不混。
-    const auto mixed_symbols = metasequoia::local_modes::query_mixed_symbols("xl", others_database, 3);
-    require(mixed_symbols.candidates.size() == 2 && mixed_symbols.candidates[0].word == "α" &&
-                mixed_symbols.candidates[1].word == "β",
-            "Mixed symbol lookup matched more than the exact code.");
-    require(metasequoia::local_modes::query_mixed_symbols("yi", others_database, 3).candidates.empty() &&
-                metasequoia::local_modes::query_mixed_symbols("alph", others_database, 3).candidates.empty() &&
-                metasequoia::local_modes::query_mixed_symbols("alpha", others_database, 3).candidates.front().word ==
-                    "α",
-            "Mixed symbol lookup did not respect the mixable flag and exact matching.");
-    // 旧词库没有 symbol_code 表：返回空列表和不带输入的诊断，不能崩。
-    const std::filesystem::path others_without_symbols = quick_phrase_directory / "private-others-old.db";
-    {
-        Database database(others_without_symbols);
-        database.execute("CREATE TABLE emoji_pinyin(key TEXT,emoji TEXT,sort_order INTEGER)");
-    }
-    const auto old_dictionary = metasequoia::local_modes::query_symbols("privatecode", others_without_symbols, 10);
-    require(old_dictionary.candidates.empty() && old_dictionary.diagnostic.has_value() &&
-                old_dictionary.diagnostic->find("privatecode") == std::string::npos,
-            "A dictionary without the symbol table lacked a privacy-safe diagnostic.");
-
-    const auto missing_emoji = metasequoia::local_modes::query_emoji(
-        "privatecode", SchemeType::Quanpin, quick_phrase_directory / "private-others-missing.db", 10);
-    require(missing_emoji.candidates.empty() && missing_emoji.diagnostic.has_value() &&
-                missing_emoji.diagnostic->find("privatecode") == std::string::npos &&
-                missing_emoji.diagnostic->find("private-others-missing") == std::string::npos,
-            "A missing Emoji database lacked a privacy-safe diagnostic.");
-    const auto corrupt_kaomoji =
-        metasequoia::local_modes::query_kaomoji("privatecode", SchemeType::Quanpin, corrupt_database, 10);
-    require(corrupt_kaomoji.candidates.empty() && corrupt_kaomoji.diagnostic.has_value() &&
-                corrupt_kaomoji.diagnostic->find("privatecode") == std::string::npos &&
-                corrupt_kaomoji.diagnostic->find("private-corrupt") == std::string::npos,
-            "A corrupt kaomoji database lacked a privacy-safe diagnostic.");
     // U 模式：拆字表按「码前缀」查，命中按表内顺序（字频降序）取前 limit 条。
     const std::filesystem::path decomposition = quick_phrase_directory / "decomposition-fixture.txt";
     {

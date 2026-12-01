@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)][string]$ServerRoot,
     [Parameter(Mandatory = $true)][string]$StagingRoot,
     [string]$BuildDir = 'build'
@@ -26,6 +26,7 @@ $env:LOCALAPPDATA = Join-Path (Resolve-Path $StagingRoot).Path 'user-local'
 $data = Join-Path $env:LOCALAPPDATA 'metasequoiaime'
 New-Item -ItemType Directory -Force -Path $data | Out-Null
 Copy-Item (Join-Path $verified '*') -Destination $data -Force
+Copy-Item (Join-Path $automationRoot 'localization/english.db') -Destination (Join-Path $data 'english.db') -Force
 Copy-Item $helpcodes -Destination $data -Recurse -Force
 # U 模式的拆字表按 assets 清单的 radical/decomposition.txt 相对路径部署。
 New-Item -ItemType Directory -Force -Path (Join-Path $data 'radical') | Out-Null

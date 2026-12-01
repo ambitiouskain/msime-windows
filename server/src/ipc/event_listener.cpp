@@ -1,43 +1,40 @@
 #include "event_listener.h"
-#include "engine/contracts/temporary_japanese_input.h"
-#include <Windows.h>
-#include <debugapi.h>
-#include <ioapiset.h>
-#include <string>
-#include <algorithm>
-#include <atomic>
-#include <cstdint>
-#include <utility>
-#include <unordered_map>
 #include "Ipc.h"
+#include "cloud/cloud_translation.h"
+#include "config/ime_config.h"
+#include "conversion/chinese_converter.h"
+#include "defines/defines.h"
+#include "defines/globals.h"
+#include "engine/contracts/date_time_input.h"
+#include "engine/contracts/temporary_japanese_input.h"
+#include "engine/contracts/uiless_page.h"
+#include "engine/contracts/v_mode_input.h"
+#include "english/english_ime.h"
+#include "global/globals.h"
+#include "ipc.h"
 #include "ipc/ai_context_policy.h"
 #include "ipc/async_request_origin.h"
 #include "ipc/candidate_ui_owner.h"
-#include "defines/defines.h"
-#include "ipc.h"
-#include "defines/globals.h"
-#include "utils/common_utils.h"
-#include <boost/range/iterator_range_core.hpp>
-#include <boost/range/iterator_range.hpp>
-#include <boost/algorithm/string/join.hpp>
-#include <boost/algorithm/string.hpp>
-#include "global/globals.h"
 #include "ipc/event_listener.h"
+#include "ipc/event_listener_internal.h"
+#include "log/candidate_diag_log.h"
+#include "utils/common_utils.h"
+#include "utils/ime_utils.h"
 #include "window/caret_state_indicator.h"
 #include "window/caret_state_indicator_policy.h"
-#include "utils/ime_utils.h"
-#include "cloud/cloud_ime.h"
-#include "cloud/cloud_translation.h"
-#include "ai/ai_assistant.h"
-#include "english/english_ime.h"
-#include "config/ime_config.h"
-#include "engine/contracts/date_time_input.h"
-#include "engine/contracts/uiless_page.h"
-#include "engine/contracts/v_mode_input.h"
-#include "conversion/chinese_converter.h"
-#include "log/candidate_diag_log.h"
-#include "ipc/event_listener_internal.h"
-#include "ai/jev_candidate_policy.h"
+#include <Windows.h>
+#include <algorithm>
+#include <atomic>
+#include <boost/algorithm/string.hpp>
+#include <boost/algorithm/string/join.hpp>
+#include <boost/range/iterator_range.hpp>
+#include <boost/range/iterator_range_core.hpp>
+#include <cstdint>
+#include <debugapi.h>
+#include <ioapiset.h>
+#include <string>
+#include <unordered_map>
+#include <utility>
 
 using namespace event_listener_detail;
 
@@ -55,6 +52,8 @@ bool g_r_mode_triggered = false;
 std::shared_ptr<IInputSession> g_r_mode_original_session;
 std::shared_ptr<IInputSession> g_language_cycle_parked_session;
 bool g_english_input_mode = false;
+uint64_t g_composition_owner_client = 0;
+FanyImeIpc::LostCompositionGuard g_lost_composition;
 } // namespace event_listener_detail
 
 namespace
@@ -90,7 +89,7 @@ bool g_translation_saved_selection_started = false;
 
 std::string TranslationIdentity(const EnglishIme::TranslationQuery &query)
 {
-    return GetConfiguredTencentTmt().target_language + ":" +
+    return std::string("ja") + ":" +
            (query.direction == EnglishIme::TranslationDirection::EnglishToChinese ? "e:" : "z:") + query.key;
 }
 
@@ -346,21 +345,9 @@ bool IsWubiLiteralComposition(const std::string &raw)
 namespace
 {
 std::mutex g_async_request_mutex;
-uint64_t g_cloud_generation = 0;
-uint64_t g_english_generation = 0;
-uint64_t g_mixed_generation = 0;
-uint64_t g_ai_generation = 0;
-AsyncRequestOrigin g_cloud_request_origin;
-AsyncRequestOrigin g_english_request_origin;
-AsyncRequestOrigin g_mixed_request_origin;
-AsyncRequestOrigin g_ai_request_origin;
-std::string g_ai_context;
 // g_ai_context 属于哪一次焦点会话。换了宿主进程（client_id）或焦点会话重新激活（activation_epoch）
 // 就清空，免得在一个应用里打的字被带进另一个应用的 AI 请求。
-uint64_t g_ai_context_client_id = 0;
-uint64_t g_ai_context_activation_epoch = 0;
 // 当前按键来自密码 / PIN 输入框（TSF 按 InputScope 判定）：不发 AI 请求，上屏也不进上下文。
-bool g_ai_sensitive_field = false;
 std::mutex g_status_snapshot_mutex;
 int g_latest_status_snapshot = -1;
 bool g_latest_english_input_mode = false;
@@ -494,123 +481,15 @@ void PostCaretStateBadge(FanyImeUi::CaretStateBadge badge, int x, int y)
         delete request;
 }
 
-void UpdateCloudInput(const std::string &input, uint64_t client_id, uint64_t activation_epoch)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    const std::string effective_input = GetConfiguredCloudCandidatesEnabled() ? input : std::string{};
-    const bool japanese = g_inputSession && g_inputSession->current_scheme_type() == SchemeType::JapaneseRomaji;
-    CloudIme::OnInputChanged(effective_input, japanese);
-    ++g_cloud_generation;
-    g_cloud_request_origin = effective_input.empty()
-                                 ? AsyncRequestOrigin{}
-                                 : AsyncRequestOrigin{client_id, activation_epoch, g_cloud_generation, effective_input};
-    if (!effective_input.empty() && g_inputSession)
-        g_cloud_request_origin.engine_query = g_inputSession->online_query();
-}
-
-void UpdateEnglishInput(const std::string &input, uint64_t client_id, uint64_t activation_epoch, bool dedicated_mode)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    const size_t mixed_min_prefix =
-        dedicated_mode ? size_t{1} : static_cast<size_t>(GetConfiguredEnglishMixedInputMinChars());
-    EnglishIme::OnInputChanged(input, dedicated_mode, mixed_min_prefix);
-    ++g_english_generation;
-    g_english_request_origin = input.empty()
-                                   ? AsyncRequestOrigin{}
-                                   : AsyncRequestOrigin{client_id, activation_epoch, g_english_generation, input};
-}
-
-void UpdateMixedInput(MixedCandidates::Request request, uint64_t client_id, uint64_t activation_epoch)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    const std::string input = request.input;
-    MixedCandidates::OnInputChanged(std::move(request));
-    ++g_mixed_generation;
-    g_mixed_request_origin = input.empty() ? AsyncRequestOrigin{}
-                                           : AsyncRequestOrigin{client_id, activation_epoch, g_mixed_generation, input};
-}
 } // namespace event_listener_detail
 
 namespace
 {
-std::vector<std::string> SplitPinyin(const std::string &segmentation)
-{
-    std::vector<std::string> result;
-    boost::split(result, segmentation, boost::is_any_of("' "), boost::token_compress_on);
-    result.erase(std::remove_if(result.begin(), result.end(), [](const std::string &item) { return item.empty(); }),
-                 result.end());
-    return result;
-}
+
 } // namespace
 
 namespace event_listener_detail
 {
-void UpdateAiInput(const std::string &identity, uint64_t client_id, uint64_t activation_epoch)
-{
-    ClearJevSelection();
-    std::lock_guard lock(g_async_request_mutex);
-    const AiAssistantConfig config = GetConfiguredAiAssistant();
-    const bool usable = config.enabled && g_inputSession &&
-                        (g_inputSession->current_scheme_type() == SchemeType::Quanpin ||
-                         g_inputSession->current_scheme_type() == SchemeType::Shuangpin) &&
-                        g_inputSession->is_all_complete_pure_pinyin() && !g_inputSession->has_active_helpcode() &&
-                        !identity.empty() && !g_ai_sensitive_field;
-    (void)0;
-    AiAssistant::Request request;
-    if (usable)
-    {
-        request.pinyin_segments = SplitPinyin(g_inputSession->get_pinyin_segmentation());
-        request.context = FanyImeIpc::StripCredentialLikeText(g_ai_context);
-        request.identity = identity;
-        request.config = config;
-        if (config.provider == "jev")
-            request.candidates = Jev::CandidatePool(g_inputSession->get_candidates(), request.pinyin_segments.size());
-    }
-    AiAssistant::OnInputChanged(std::move(request));
-    ++g_ai_generation;
-    g_ai_request_origin =
-        usable ? AsyncRequestOrigin{client_id, activation_epoch, g_ai_generation, identity} : AsyncRequestOrigin{};
-    if (usable)
-        g_ai_request_origin.engine_query = g_inputSession->online_query();
-}
-
-AsyncRequestOrigin FindCloudRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_cloud_request_origin.matches(input, generation))
-    {
-        return g_cloud_request_origin;
-    }
-    return {};
-}
-
-AsyncRequestOrigin FindEnglishRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_english_request_origin.generation == generation && g_english_request_origin.input == input)
-    {
-        return g_english_request_origin;
-    }
-    return {};
-}
-
-AsyncRequestOrigin FindMixedRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_mixed_request_origin.generation == generation && g_mixed_request_origin.input == input)
-    {
-        return g_mixed_request_origin;
-    }
-    return {};
-}
-
-AsyncRequestOrigin FindAiRequestOrigin(const std::string &input, uint64_t generation)
-{
-    std::lock_guard lock(g_async_request_mutex);
-    if (g_ai_request_origin.matches(input, generation))
-        return g_ai_request_origin;
-    return {};
-}
 
 std::string CandidateTextForOutput(const std::string &text)
 {
@@ -619,39 +498,8 @@ std::string CandidateTextForOutput(const std::string &text)
     return GetConfiguredCharacterSet() == "traditional" ? ChineseConverter::ToTraditional(text) : text;
 }
 
-void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field)
-{
-    g_ai_sensitive_field = sensitive_field;
-    if (client_id == g_ai_context_client_id && activation_epoch == g_ai_context_activation_epoch)
-        return;
-    g_ai_context_client_id = client_id;
-    g_ai_context_activation_epoch = activation_epoch;
-    if (g_ai_context.empty())
-        return;
-    g_ai_context.clear();
-    if (g_inputSession)
-        g_inputSession->set_rescoring_context(g_ai_context);
-}
-
 // 每次提交都把上屏文本追加进 AI 联想的上下文，并按 UTF-8 边界裁剪到 1024 字节。
 // 造词过程中每选中一段都会各自调用一次，因此这里只追加本次提交的那一段。
-void AppendAiContext(const std::string &committed_word)
-{
-    if (g_ai_sensitive_field)
-        return;
-    g_ai_context += CandidateTextForOutput(committed_word);
-    if (g_ai_context.size() > 1024)
-    {
-        size_t cut = g_ai_context.size() - 1024;
-        while (cut < g_ai_context.size() && (static_cast<unsigned char>(g_ai_context[cut]) & 0xC0) == 0x80)
-            ++cut;
-        g_ai_context.erase(0, cut);
-    }
-    // 同一份上屏历史也是神经整句重排的前文（青简那边叫 InputHistory）：下一次查询会随
-    // QueryRequest 下发到词典层。词典层自己按 RerankOptions::context_chars 取末尾若干字。
-    if (g_inputSession)
-        g_inputSession->set_rescoring_context(g_ai_context);
-}
 
 void SyncShuangpinPreeditForms()
 {
@@ -717,7 +565,7 @@ std::wstring TemporaryJapanesePolicyPayload()
 
 void CancelCloudCandidateRequest()
 {
-    UpdateCloudInput("");
+    ;
 }
 
 void RegisterStatusSnapshotWindow(HWND toolbar_window)
@@ -807,8 +655,8 @@ void ClearState()
     const auto r_mode_original_session = g_r_mode_original_session;
     ClearSpecialModeTriggers();
     ClearCandidateUiOwner();
-    UpdateCloudInput("");
-    UpdateEnglishInput("");
+    ;
+    ;
     g_dedicated_english_answer_pending = false;
     // The gloss cache survives the composition: the next one starts from the
     // same common words, and its first frame should already carry them.
@@ -822,8 +670,8 @@ void ClearState()
     g_translation_saved_selection_started = false;
     EnglishIme::ClearTranslations();
     CloudTranslation::Clear();
-    UpdateMixedInput({});
-    UpdateAiInput("");
+    ;
+    ;
     /* Clear dict engine state */
     g_inputSession->reset_state();
     if (r_mode_original_session)

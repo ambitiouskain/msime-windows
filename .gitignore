@@ -35,3 +35,14 @@ __pycache__/
 # 本地测试数据暂存（照 scripts/ci/test-server.ps1 的布局手工准备的）
 /stage/
 /.tmp-test/
+
+# Microsoft-signed redistributable is pinned in prerequisites/lock.json.
+/prerequisites/*.exe
+/prerequisites/*.incoming
+/installer/prerequisites/*.exe
+
+# Local delivery workspace (MSVC/vcpkg checkout, logs, measurement copies) and the locally
+# signed installers kept in dist/; the verification reports in dist/ stay tracked.
+/.work/
+/dist/*.exe
+/dist/*.cer

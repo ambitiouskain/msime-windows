@@ -1,9 +1,8 @@
 #include "session_factory.h"
 
 #include "config/ime_config.h"
-#include "engine_input_session.h"
-#include "engine/shuangpin/shuangpin_profile.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
+#include "engine_input_session.h"
 #include "utils/common_utils.h"
 #include <algorithm>
 #include <stdexcept>
@@ -45,36 +44,13 @@ std::string ResolveEffectiveBackend(std::string configured_backend, SchemeType s
 
 std::shared_ptr<IInputSession> CreateInputSessionFromConfig()
 {
-    // The dictionary writer commits learned weights into msime.db while this
-    // session queries it on the key thread; in WAL mode those queries no longer
-    // wait for the commit. An installer upgrade ships a fresh rollback-mode file,
-    // so this runs at every session creation, not once.
     (void)user_dictionary::enable_write_ahead_log(CommonUtils::get_ime_data_path() + "\\msime.db");
-    const std::string backend = DescribeEffectiveInputSessionBackendFromConfig();
-    const ShuangpinProfile &shuangpin_profile = GetShuangpinProfile(GetConfiguredShuangpinSchema());
-    if (backend == "engine-shuangpin")
-    {
-        return std::make_shared<EngineInputSession>(SchemeType::Shuangpin, shuangpin_profile);
-    }
-    if (backend == "engine-quanpin")
-    {
-        return std::make_shared<EngineInputSession>(SchemeType::Quanpin);
-    }
-    if (backend == "engine-wubi")
-    {
-        return std::make_shared<EngineInputSession>(SchemeType::Wubi);
-    }
-    if (backend == "engine-japanese-romaji")
-    {
-        return std::make_shared<EngineInputSession>(SchemeType::JapaneseRomaji);
-    }
-
-    throw std::runtime_error("Unsupported effective input session backend: " + backend);
+    return std::make_shared<EngineInputSession>(SchemeType::Quanpin);
 }
 
 std::shared_ptr<IInputSession> CreateTemporaryJapaneseInputSession()
 {
-    return std::make_shared<EngineInputSession>(SchemeType::JapaneseRomaji);
+    return std::make_shared<EngineInputSession>(SchemeType::Quanpin);
 }
 
 std::string DescribeConfiguredInputSessionBackendFromConfig()

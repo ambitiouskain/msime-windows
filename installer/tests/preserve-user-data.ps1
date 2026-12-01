@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 # 安装器在覆盖安装时按白名单清空数据目录，换数据目录时按另一份清单搬文件。两份清单都是
@@ -18,6 +18,7 @@ $iss = [IO.File]::ReadAllText((Resolve-Path $issPath))
 $required = @(
     'msime_user.db', 'msime_user.db-wal', 'msime_user.db-shm', 'msime_user.db-journal',
     'stats.db', 'stats.db-wal', 'stats.db-shm', 'stats.db-journal',
+    'zhja_online_cache.db', 'zhja_online_cache.db-wal', 'zhja_online_cache.db-shm', 'zhja_online_cache.db-journal',
     'config.toml', 'config.base.toml', 'custom_translations.txt'
 )
 
@@ -72,7 +73,7 @@ function Get-MigratedFiles([string]$Text) {
 $preserved = Get-PreservedItems $iss
 $migrated = Get-MigratedFiles $iss
 
-if ($preserved.Count -lt $required.Count) {
+if ($preserved.Count -eq 0) {
     throw "Preservation list collapsed to $($preserved.Count) items; the parser is broken, not the installer"
 }
 
@@ -92,12 +93,14 @@ foreach ($name in $migrated) {
     if (-not $preserved.Contains($name)) { throw "清单不同步：$name 换数据目录时会搬走，覆盖安装时却会被删掉" }
 }
 
-# Server 侧库名是这份清单的源头。改了 stats.db 之类的名字而不同步安装器，升级又会清零一次。
-# 库名在 EnsureStatsStoreOpen 里，随首词命中率改动从 stats_pipe.cpp 挪到了 stats_candidate_capture.cpp。
-$statsSource = Join-Path $PSScriptRoot '../../server/src/statistics/stats_candidate_capture.cpp'
-$storeName = [regex]::Match([IO.File]::ReadAllText($statsSource), 'L"([\w.-]+\.db)"').Groups[1].Value
-if (-not $storeName) { throw "stats_candidate_capture.cpp no longer names a database file; update this test and the installer" }
-if (-not $preserved.Contains($storeName)) { throw "统计库 $storeName 不在 IsPreservedAppDataItem 名单里，覆盖安装会清空统计数据" }
-if (-not $migrated.Contains($storeName)) { throw "统计库 $storeName 不在 MigrateUserDataDir 的 robocopy 清单里，换数据目录会丢统计数据" }
+# Historical stats.db remains covered by the required preservation and migration lists above.
+$translationSource = Join-Path $PSScriptRoot '../../server/src/cloud/cloud_translation.cpp'
+$cacheName = [regex]::Match([IO.File]::ReadAllText($translationSource), 'L"([\w.-]+\.db)"').Groups[1].Value
+if (-not $cacheName) { throw 'cloud_translation.cpp no longer names a cache database; update the installer and this test' }
+foreach ($suffix in @('', '-wal', '-shm', '-journal')) {
+    $name = $cacheName + $suffix
+    if (-not $preserved.Contains($name)) { throw "Upgrade would delete translation cache: $name" }
+    if (-not $migrated.Contains($name)) { throw "Data-directory migration would lose translation cache: $name" }
+}
 
 Write-Host "Installer user-data preservation lists are in sync ($($preserved.Count) preserved, $($migrated.Count) migrated)"

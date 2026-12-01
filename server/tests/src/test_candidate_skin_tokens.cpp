@@ -243,8 +243,8 @@ CandSkinTokens LegacyTokens(const std::string &baseSkin, bool candLight, bool ho
         tokens.selectedBarInside = true;
         tokens.trianglePager = true;
         tokens.trimHiddenPreeditGap = true;
-        tokens.accent = ColorFromRgb(0xE183D9);
-        SetTranslationColors(tokens, candLight ? 0xAD1A72 : 0xE255A1, candLight ? 0x6940A5 : 0x9A6DD7);
+        tokens.accent = ColorFromRgb(candLight ? 0x005FB8 : 0x60CDFF);
+        SetTranslationColors(tokens, candLight ? 0x005FB8 : 0x60CDFF, candLight ? 0x005FB8 : 0x60CDFF);
         if (candLight)
         {
             tokens.selected = ColorFromRgb(0xEAEAEA);

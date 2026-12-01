@@ -1,168 +1,28 @@
 #pragma once
 
-#include "ai/ai_provider_store.h"
+#include "engine/contracts/input_state_shortcuts.h"
 #include "engine/core/fuzzy_pinyin_options.h"
 #include "engine/core/scheme_type.h"
 #include "engine/shuangpin/shuangpin_profile.h"
-#include "engine/contracts/input_state_shortcuts.h"
-#include <toml++/toml.h>
 #include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
+#include <toml++/toml.h>
 #include <vector>
 
-struct VoiceInputConfig
+struct AzureTranslatorConfig
 {
-    bool enabled = false;
-    bool hotkey_ralt = true;
-    bool hotkey_ctrl_f9 = true;
-    bool hotkey_ctrl_win = false;
-    bool hotkey_rctrl_ralt = false;
-    bool hotkey_hold_space_lock = true;
-    // doubao | openai | siliconflow | groq
-    std::string asr_provider = "doubao";
-    // Doubao console generation: api_key (new console, single API Key) | legacy (App ID + Access Token).
-    // Empty means "infer from asr_app_key", which keeps configs written before this setting working.
-    std::string doubao_auth_mode = "api_key";
-    std::string asr_app_key;
-    std::string asr_token;
-    // Per-provider tokens so switching ASR/polish providers restores the matching key.
-    std::map<std::string, std::string> asr_tokens;
-    std::string asr_endpoint = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async";
-    std::string asr_resource_id = "volc.seedasr.sauc.duration";
-    bool doubao_enable_itn = true;
-    bool doubao_enable_punc = true;
-    bool doubao_enable_ddc = false;
-    std::string doubao_boosting_table_id;
-    // OpenAI-compatible transcriptions model. Unused for doubao streaming.
-    std::string asr_model;
-    // siliconflow | openai | deepseek | groq
-    std::string polish_provider = "siliconflow";
-    std::string polish_token;
-    std::map<std::string, std::string> polish_tokens;
-    std::string polish_endpoint = "https://api.siliconflow.cn/v1/chat/completions";
-    std::string polish_model;
-    // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
-    std::string polish_thinking = "disabled";
-    // cleanup | faithful | zh2en | casual | custom_1 | custom_2 | custom_3
-    std::string polish_prompt_id = "cleanup";
-    // Legacy single custom prompt. Retained for config compatibility.
-    std::string polish_prompt;
-    std::string polish_prompt_custom_1;
-    std::string polish_prompt_custom_2;
-    std::string polish_prompt_custom_3;
-    std::string language = "zh-cn";
-    bool start_sound = true;
-    bool end_sound = true;
-    // Temporarily mute other apps' playback while the microphone is recording.
-    bool mute_system_audio = false;
-    bool polish_text = false;
-    // When true, Doubao streaming partials are shown as TSF inline preedit.
-    bool stream_inline_preedit = false;
-    // tsf | sendinput | ctrl_v
-    std::string commit_mode = "tsf";
+    std::string key;
+    std::string region;
 };
 
-struct AiAssistantConfig
+struct SelfHostedTranslationConfig
 {
-    bool enabled = false;
-    // Active provider id. The legacy set is deepseek | openai | siliconflow | groq | custom; ids
-    // beyond that come from the provider registry in the data directory.
-    std::string provider = "deepseek";
-    std::string token;
-    std::map<std::string, std::string> tokens;
-    std::string endpoint = "https://api.deepseek.com/chat/completions";
-    std::string model = "deepseek-v4-flash";
-    // The provider registry (ai_providers.json in the data dir): any number of user-defined
-    // OpenAI-compatible services, HanaAgent-style. The legacy maps below keep the config.toml
-    // slots alive for rollback; requests resolve through `active`.
-    std::vector<AiAssistant::AiProvider> providers;
-    AiAssistant::AiProvider active;
-    std::map<std::string, std::string> endpoints{
-        {"deepseek", "https://api.deepseek.com/chat/completions"},
-        {"openai", "https://api.openai.com/v1/chat/completions"},
-        {"siliconflow", "https://api.siliconflow.cn/v1/chat/completions"},
-        {"groq", "https://api.groq.com/openai/v1/chat/completions"},
-        {"minimax", "https://api.minimax.cn/v1/chat/completions"},
-        {"moonshot", "https://api.moonshot.cn/v1/chat/completions"},
-        {"zhipu", "https://open.bigmodel.cn/api/paas/v4/chat/completions"},
-        {"dashscope", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"},
-        {"volcengine", "https://ark.cn-beijing.volces.com/api/v3/chat/completions"},
-        {"openrouter", "https://openrouter.ai/api/v1/chat/completions"},
-        {"jev", "https://api.typesafe.ai/v1/systemone"},
-        {"custom", ""}};
-    // Groq 已弃用 llama-3.3-70b-versatile，默认模型改用 qwen/qwen3.8-27b。
-    // custom 槽位不预设接口地址和模型，全部由用户填写并单独保存。
-    std::map<std::string, std::string> models{{"deepseek", "deepseek-v4-flash"},
-                                              {"openai", "gpt-4o-mini"},
-                                              {"siliconflow", "Qwen/Qwen3-8B"},
-                                              {"groq", "qwen/qwen3.8-27b"},
-                                              {"minimax", "MiniMax-M3.1-Flash-Preview"},
-                                              {"moonshot", "kimi-k2-0905-preview"},
-                                              {"zhipu", "glm-4-flash"},
-                                              {"dashscope", "qwen-plus"},
-                                              {"volcengine", "doubao-seed-1.6-flash"},
-                                              {"openrouter", "openrouter/auto"},
-                                              {"jev", "jev-1.13.0"},
-                                              {"custom", ""}};
-    int candidate_limit = 3;
-    // DeepSeek reasoning effort: disabled | low | high | max. Other providers ignore it.
-    std::string thinking = "disabled";
-    // custom_1 | custom_2 | custom_3
-    std::string prompt_id = "custom_1";
-    std::string prompt_custom_1;
-    std::string prompt_custom_2;
-    std::string prompt_custom_3;
-    // Resolved active prompt. `prompt` is also retained as the legacy slot-one key.
-    std::string prompt =
-        R"PROMPT(你是一个中文全拼输入法联想引擎。输入为已经切分好的拼音数组、前文上下文和候选数量。
-
-优先生成与拼音严格对应的中文候选：若有 N 段拼音，首选必须尽量为 N 个汉字，每段拼音对应一个汉字，不得随意增删或改变读音。结合上下文、常用程度、语义完整性和固定搭配排序。
-
-若去掉分词后能明显组成更合理的英文单词、缩写、产品名或技术术语，如 `deep + seek → DeepSeek`、`git + hub → GitHub`，可优先返回英文；不要生造英文或做牵强匹配。
-
-只输出合法 JSON，不要解释或输出 Markdown：
-
-{
-"candidates": [
-{
-"text": "候选内容",
-"type": "chinese或english",
-"confidence": 0.98
-}
-]
-}
-
-候选按推荐程度降序排列，数量不超过指定上限；没有合理结果时返回空数组。)PROMPT";
-};
-
-struct TencentTmtConfig
-{
-    bool enabled = false;
-    std::string secret_id;
-    std::string secret_key;
-    std::string region = "ap-guangzhou";
-    // Language shown beside Chinese candidates. Tencent TMT language codes:
-    // en / fr / ja / es / ru / de / ko / th / vi / it.
-    std::string target_language = "en";
-};
-
-struct CustomTranslationConfig
-{
-    bool enabled = false;
-    // Full URL of a DeepLX-compatible POST endpoint.
+    // Full OpenAI-compatible /v1/chat/completions URL; local HTTP/Tailscale allowed.
     std::string endpoint;
-    // Optional bearer token used by private or protected deployments.
-    std::string api_key;
-};
-
-struct NiuTransConfig
-{
-    bool enabled = false;
-    // 控制台->API应用 中的应用唯一标识与 apikey。
-    std::string app_id;
-    std::string apikey;
+    std::string api_key; // Optional for locally hosted models.
+    std::string model;
 };
 
 // 候选词翻译读取的整份配置快照。provider 来自 [translation].provider，旧配置没有这个键时由
@@ -171,18 +31,12 @@ struct NiuTransConfig
 // 候选线程只读快照，不直接读会被重载改写的各段全局字符串。
 struct TranslationConfig
 {
-    // tencent | niutrans | custom | ai
-    std::string provider = "tencent";
-    TencentTmtConfig tencent;
-    CustomTranslationConfig custom;
-    NiuTransConfig niutrans;
-    struct Ai
-    {
-        std::string provider;
-        std::string endpoint;
-        std::string token;
-        std::string model;
-    } ai;
+    // Offline Japanese glosses remain available without sending candidates to a server.
+    bool online_enabled = false;
+    // azure | selfhost
+    std::string provider = "azure";
+    AzureTranslatorConfig azure;
+    SelfHostedTranslationConfig selfhost;
 };
 
 // [network] 段：云输入、模型下载、AI、翻译、语音等所有出站请求共用的代理设置。
@@ -294,27 +148,6 @@ const std::string &GetConfiguredShuangpinSchema();
 bool IsConfiguredShuangpinSemicolonFinal();
 // 内置方案名，或 custom/<文件名> 形式的自定义方案；自定义方案要能解析通过才会写入。
 bool SetConfiguredShuangpinSchema(const std::string &schema);
-// 用户放在 <数据目录>/shuangpin/custom/*.toml 的自定义双拼，每次调用都重新扫描和解析。
-// 解析失败的文件也列出来，error 写明原因，设置页据此把它显示成不可选。
-struct CustomShuangpinSchemaInfo
-{
-    std::string schema;
-    std::string name;
-    std::string name_en;
-    std::string error;
-};
-std::vector<CustomShuangpinSchemaInfo> GetCustomShuangpinSchemas();
-// UTF-8 path of the folder GetCustomShuangpinSchemas scans.
-std::string GetCustomShuangpinDirectory();
-// 把一份自定义双拼 TOML 文本解析成 profile（profile.name 取 schema）。errors 为空才算成功。
-struct ParsedCustomShuangpin
-{
-    std::string name;
-    std::string name_en;
-    ShuangpinProfile profile;
-    std::vector<std::string> errors;
-};
-ParsedCustomShuangpin ParseCustomShuangpinSchema(const std::string &toml_text, const std::string &schema);
 const std::string &GetConfiguredWubiSchema();
 bool SetConfiguredWubiSchema(const std::string &schema);
 // 五笔拼音混输：独立开关，同一串字母同时给五笔码表和全拼。
@@ -697,25 +530,17 @@ std::string ResolveConfiguredTheme(const std::string &surface_theme);
 bool IsSystemAppsLightTheme();
 // Returns a snapshot by value: the backing config is rewritten by the IPC worker thread while the voice control thread
 // and the low-level keyboard hook read it, so callers must never hold a reference into it.
-VoiceInputConfig GetConfiguredVoiceInput();
-bool SetConfiguredVoiceInputString(const std::string &key, const std::string &value);
-bool SetConfiguredVoiceInputBool(const std::string &key, bool value);
-const AiAssistantConfig &GetConfiguredAiAssistant();
 // Replaces the whole provider registry (settings page "save providers"). Persists the store,
 // keeps the active provider valid (falls back to the first entry when it disappeared) and
 // re-resolves the active endpoint/model/token.
-bool SetAiAssistantProviders(const std::vector<AiAssistant::AiProvider> &entries);
-const TencentTmtConfig &GetConfiguredTencentTmt();
-bool SetConfiguredTencentTmtString(const std::string &key, const std::string &value);
-const CustomTranslationConfig &GetConfiguredCustomTranslation();
-bool SetConfiguredCustomTranslationBool(const std::string &key, bool value);
-bool SetConfiguredCustomTranslationString(const std::string &key, const std::string &value);
-const NiuTransConfig &GetConfiguredNiuTrans();
-bool SetConfiguredNiuTransBool(const std::string &key, bool value);
-bool SetConfiguredNiuTransString(const std::string &key, const std::string &value);
+const AzureTranslatorConfig &GetConfiguredAzureTranslator();
+bool SetConfiguredAzureTranslatorString(const std::string &key, const std::string &value);
+const SelfHostedTranslationConfig &GetConfiguredSelfHostedTranslation();
+bool SetConfiguredSelfHostedTranslationString(const std::string &key, const std::string &value);
 bool IsValidTranslationProvider(const std::string &provider);
 std::shared_ptr<const TranslationConfig> GetConfiguredTranslation();
 bool SetConfiguredTranslationString(const std::string &key, const std::string &value);
+bool SetConfiguredTranslationBool(const std::string &key, bool value);
 // Snapshot by value: download threads and the cloud worker read it while the settings host rewrites it.
 NetworkProxyConfig GetConfiguredNetworkProxy();
 bool SetConfiguredNetworkString(const std::string &key, const std::string &value);
@@ -725,6 +550,3 @@ std::string NormalizeNetworkProxyServer(const std::string &value);
 const FrequencyAdjustmentConfig &GetConfiguredFrequencyAdjustment();
 bool SetConfiguredFrequencyAdjustmentString(const std::string &key, const std::string &value);
 bool SetConfiguredFrequencyAdjustmentInt(const std::string &key, int value);
-bool SetConfiguredAiAssistantString(const std::string &key, const std::string &value);
-bool SetConfiguredAiAssistantBool(const std::string &key, bool value);
-bool SetConfiguredAiAssistantInt(const std::string &key, int value);

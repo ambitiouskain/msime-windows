@@ -4,9 +4,7 @@
 #include "../contracts/date_time_input.h"
 #include "../contracts/direct_helpcode.h"
 #include "../local_modes/date_time_query.h"
-#include "../local_modes/emoji_query.h"
 #include "../local_modes/jianpin_query.h"
-#include "../local_modes/kaomoji_query.h"
 #include "../local_modes/quick_phrase_query.h"
 #include "../quanpin/quanpin_query.h"
 #include "../quanpin/quanpin_utils.h"
@@ -120,45 +118,12 @@ KeyResult InputSession::handle_character(char character, bool shift_only)
         local_candidates_.clear();
         return {true, std::nullopt, std::nullopt};
     }
-    if (shift_only && character == 'E' && local_mode_options_.emoji && !has_composition() &&
-        (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
-    {
-        local_input_mode_ = LocalInputMode::Emoji;
-        local_preedit_ = "E";
-        local_candidates_.clear();
-        return {true, std::nullopt, std::nullopt};
-    }
-    if (shift_only && character == 'M' && local_mode_options_.kaomoji && !has_composition() &&
-        (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
-    {
-        local_input_mode_ = LocalInputMode::Kaomoji;
-        local_preedit_ = "M";
-        local_candidates_.clear();
-        return {true, std::nullopt, std::nullopt};
-    }
+
     if (shift_only && character == 'J' && local_mode_options_.super_jianpin && !has_composition() &&
         (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
     {
         local_input_mode_ = LocalInputMode::SuperJianpin;
         local_preedit_ = "J";
-        local_candidates_.clear();
-        return {true, std::nullopt, std::nullopt};
-    }
-    if (shift_only && character == 'Y' && local_mode_options_.temporary_english && !has_composition() &&
-        (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
-    {
-        local_input_mode_ = LocalInputMode::TemporaryEnglish;
-        local_preedit_ = "Y";
-        local_candidates_.clear();
-        return {true, std::nullopt, std::nullopt};
-    }
-    if (shift_only && character == 'R' && local_mode_options_.temporary_japanese && !has_composition() &&
-        (scheme() == SchemeType::Quanpin || scheme() == SchemeType::Shuangpin))
-    {
-        temporary_original_scheme_ = scheme();
-        engine_.switch_scheme(SchemeType::JapaneseRomaji);
-        local_input_mode_ = LocalInputMode::TemporaryJapanese;
-        local_preedit_ = "R";
         local_candidates_.clear();
         return {true, std::nullopt, std::nullopt};
     }
@@ -578,17 +543,6 @@ void InputSession::set_local_mode_options(LocalModeOptions options)
     {
         update_mixed_candidates();
     }
-    if ((local_input_mode_ == LocalInputMode::Radical && !local_mode_options_.radical) ||
-        (local_input_mode_ == LocalInputMode::DateTime && !local_mode_options_.date_time) ||
-        (local_input_mode_ == LocalInputMode::QuickPhrase && !local_mode_options_.quick_phrase) ||
-        (local_input_mode_ == LocalInputMode::Emoji && !local_mode_options_.emoji) ||
-        (local_input_mode_ == LocalInputMode::Kaomoji && !local_mode_options_.kaomoji) ||
-        (local_input_mode_ == LocalInputMode::SuperJianpin && !local_mode_options_.super_jianpin) ||
-        (local_input_mode_ == LocalInputMode::TemporaryEnglish && !local_mode_options_.temporary_english) ||
-        (local_input_mode_ == LocalInputMode::TemporaryJapanese && !local_mode_options_.temporary_japanese))
-    {
-        reset_composition();
-    }
 }
 
 const LocalModeOptions &InputSession::local_mode_options() const
@@ -650,12 +604,8 @@ const MixedExpressiveOptions &InputSession::mixed_expressive_options() const
 
 void InputSession::set_dedicated_english_mode(bool enabled)
 {
-    if (dedicated_english_mode_ == enabled)
-    {
-        return;
-    }
-    reset_composition();
-    dedicated_english_mode_ = enabled;
+    (void)enabled;
+    dedicated_english_mode_ = false;
 }
 
 bool InputSession::dedicated_english_mode() const
@@ -1191,20 +1141,6 @@ void InputSession::refresh_prefix_candidates()
 void InputSession::update_dedicated_english_candidates()
 {
     dedicated_english_candidates_.clear();
-    if (dedicated_english_preedit_.empty())
-    {
-        return;
-    }
-
-    std::string prefix = dedicated_english_preedit_;
-    std::transform(prefix.begin(), prefix.end(), prefix.begin(),
-                   [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
-    dedicated_english_candidates_ = candidate_queries_.english_dictionary().query_prefix(prefix, 1000);
-    apply_candidate_positions(dedicated_english_candidates_);
-    if (dedicated_english_candidates_.empty())
-    {
-        dedicated_english_candidates_.emplace_back("", dedicated_english_preedit_, 0, CandidateSource::Generated);
-    }
 }
 
 void InputSession::reset_composition()

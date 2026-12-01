@@ -1,10 +1,5 @@
 // 输入方案与输入行为配置：方案、中日文模式、简繁、中英切换键、双拼与五笔方案、上屏样式、辅助码、全拼纠错、模糊音和调频。
 #include "config/ime_config_internal.h"
-#include <cstdint>
-#include <iterator>
-#include <string>
-#include <vector>
-#include "global/globals.h"
 #include "defines/defines.h"
 #include "engine/common/helpcode_utils.h"
 #include "engine/contracts/direct_helpcode.h"
@@ -12,48 +7,34 @@
 #include "engine/contracts/mid_sentence_helpcode.h"
 #include "engine/core/data_path.h"
 #include "engine/shuangpin/shuangpin_profile.h"
+#include "global/globals.h"
+#include <cstdint>
+#include <iterator>
+#include <string>
+#include <vector>
 
 using namespace ime_config_detail;
 
 SchemeType GetConfiguredInputScheme()
 {
-    return g_input_scheme;
+    return SchemeType::Quanpin;
 }
 
 SchemeType GetConfiguredActiveInputScheme()
 {
-    return GetActiveInputMode() == "japanese" ? SchemeType::JapaneseRomaji : g_input_scheme;
+    return SchemeType::Quanpin;
 }
 
 std::string GetConfiguredInputSchemeName()
 {
-    switch (g_input_scheme)
-    {
-    case SchemeType::Quanpin:
-        return "quanpin";
-    case SchemeType::Shuangpin:
-        return "shuangpin";
-    case SchemeType::Wubi:
-        return "wubi";
-    default:
-        return "shuangpin";
-    }
+    return "quanpin";
 }
 
 bool SetConfiguredInputScheme(const std::string &scheme)
 {
-    if (scheme != "quanpin" && scheme != "shuangpin" && scheme != "wubi")
-    {
+    if (scheme != "quanpin")
         return false;
-    }
-    if (!WriteConfiguredValue("input", "schema", EscapeTomlBasicString(scheme)))
-    {
-        return false;
-    }
-    g_input_scheme = ParseScheme(scheme);
-    RefreshEffectiveTsfPreeditStyle();
-    NotifyImeServerInputSchemeChanged();
-    return true;
+    return WriteConfiguredValue("input", "schema", "\"quanpin\"");
 }
 
 const std::string &GetConfiguredCharacterSet()
@@ -187,6 +168,8 @@ const InputStateShortcutValues &GetConfiguredInputStateShortcuts()
 bool SetConfiguredInputStateShortcut(std::size_t index, const std::string &binding)
 {
     using namespace FanyImeInputStateShortcuts;
+    if (index == 0 && !binding.empty())
+        return false;
     if (index >= Definitions.size())
         return false;
     if (!Validate(index, binding, InputStateShortcutViews(g_input_state_shortcuts)).empty() ||
@@ -208,16 +191,8 @@ bool IsConfiguredShuangpinSemicolonFinal()
 
 bool SetConfiguredShuangpinSchema(const std::string &schema)
 {
-    if (!LoadShuangpinSchema(schema))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("input", "shuangpin_schema", EscapeTomlBasicString(schema)))
-    {
-        return false;
-    }
-    g_shuangpin_schema = schema;
-    return true;
+    (void)schema;
+    return false;
 }
 
 const std::string &GetConfiguredWubiSchema()
@@ -260,7 +235,7 @@ bool SetConfiguredWubiZMode(const std::string &mode)
 
 bool GetConfiguredWubiMixedPinyin()
 {
-    return g_wubi_mixed_pinyin;
+    return false;
 }
 
 bool SetConfiguredWubiMixedPinyin(bool enabled)
@@ -275,7 +250,7 @@ bool SetConfiguredWubiMixedPinyin(bool enabled)
 
 bool GetConfiguredWubiFourCodeAutoCommit()
 {
-    return g_wubi_four_code_auto_commit;
+    return false;
 }
 
 bool SetConfiguredWubiFourCodeAutoCommit(bool enabled)
@@ -290,7 +265,7 @@ bool SetConfiguredWubiFourCodeAutoCommit(bool enabled)
 
 bool GetConfiguredWubiFifthCodeTopCommit()
 {
-    return g_wubi_fifth_code_top_commit;
+    return false;
 }
 
 bool SetConfiguredWubiFifthCodeTopCommit(bool enabled)
@@ -360,7 +335,7 @@ bool SetConfiguredTsfPreeditStyle(const std::string &style)
 
 bool GetConfiguredTsfPreeditShuangpinQuanpin()
 {
-    return g_tsf_preedit_shuangpin_quanpin;
+    return false;
 }
 
 bool SetConfiguredTsfPreeditShuangpinQuanpin(bool enabled)
@@ -389,7 +364,7 @@ void RefreshEffectiveTsfPreeditStyle()
 
 bool GetConfiguredShuangpinHelpcodeEnabled()
 {
-    return g_shuangpin_helpcode_enabled;
+    return false;
 }
 
 bool SetConfiguredShuangpinHelpcodeEnabled(bool enabled)
@@ -404,7 +379,7 @@ bool SetConfiguredShuangpinHelpcodeEnabled(bool enabled)
 
 bool GetConfiguredShuangpinHelpcodeDirect()
 {
-    return g_shuangpin_helpcode_direct;
+    return false;
 }
 
 bool SetConfiguredShuangpinHelpcodeDirect(bool enabled)
@@ -496,7 +471,7 @@ bool MidSentenceHelpcodeIndirectActive()
 
 bool GetConfiguredShuangpinHelpcodeTriggerBacktick()
 {
-    return g_shuangpin_helpcode_trigger_backtick;
+    return false;
 }
 
 bool SetConfiguredShuangpinHelpcodeTriggerBacktick(bool enabled)
@@ -506,7 +481,7 @@ bool SetConfiguredShuangpinHelpcodeTriggerBacktick(bool enabled)
 
 bool GetConfiguredShuangpinHelpcodeTriggerSemicolon()
 {
-    return g_shuangpin_helpcode_trigger_semicolon;
+    return false;
 }
 
 bool SetConfiguredShuangpinHelpcodeTriggerSemicolon(bool enabled)
@@ -516,7 +491,7 @@ bool SetConfiguredShuangpinHelpcodeTriggerSemicolon(bool enabled)
 
 bool GetConfiguredShuangpinHelpcodeTriggerUppercase()
 {
-    return g_shuangpin_helpcode_trigger_uppercase;
+    return false;
 }
 
 bool SetConfiguredShuangpinHelpcodeTriggerUppercase(bool enabled)
@@ -551,7 +526,7 @@ std::wstring FormatEndHelpcodeTriggersWorkerPayload()
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeEnabled()
 {
-    return g_shuangpin_mid_sentence_helpcode_enabled;
+    return false;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeEnabled(bool enabled)
@@ -576,7 +551,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeEnabled(bool enabled)
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeBacktick()
 {
-    return g_shuangpin_mid_sentence_helpcode_backtick;
+    return false;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeBacktick(bool enabled)
@@ -586,7 +561,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeBacktick(bool enabled)
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeSemicolon()
 {
-    return g_shuangpin_mid_sentence_helpcode_semicolon;
+    return false;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(bool enabled)
@@ -596,7 +571,7 @@ bool SetConfiguredShuangpinMidSentenceHelpcodeSemicolon(bool enabled)
 
 bool GetConfiguredShuangpinMidSentenceHelpcodeUppercase()
 {
-    return g_shuangpin_mid_sentence_helpcode_uppercase;
+    return false;
 }
 
 bool SetConfiguredShuangpinMidSentenceHelpcodeUppercase(bool enabled)
@@ -621,7 +596,7 @@ std::wstring FormatMidSentenceHelpcodeUppercaseWorkerPayload()
 
 bool GetConfiguredShuangpinDirectHelpcodeEnabled()
 {
-    return g_shuangpin_direct_helpcode_enabled;
+    return false;
 }
 
 bool SetConfiguredShuangpinDirectHelpcodeEnabled(bool enabled)
@@ -645,7 +620,7 @@ bool SetConfiguredShuangpinDirectHelpcodeEnabled(bool enabled)
 
 bool GetConfiguredShuangpinDirectHelpcodeSlash()
 {
-    return g_shuangpin_direct_helpcode_slash;
+    return false;
 }
 
 bool SetConfiguredShuangpinDirectHelpcodeSlash(bool enabled)
@@ -665,7 +640,7 @@ bool SetConfiguredShuangpinDirectHelpcodeSlash(bool enabled)
 
 bool GetConfiguredShuangpinDirectHelpcodeUppercase()
 {
-    return g_shuangpin_direct_helpcode_uppercase;
+    return false;
 }
 
 bool SetConfiguredShuangpinDirectHelpcodeUppercase(bool enabled)
@@ -899,7 +874,7 @@ std::string GetCustomHelpcodeDirectory()
 
 bool GetConfiguredShowShuangpinHelpcodeInCandidateWindow()
 {
-    return g_show_shuangpin_helpcode_in_candidate_window;
+    return false;
 }
 
 bool SetConfiguredShowShuangpinHelpcodeInCandidateWindow(bool enabled)
@@ -929,32 +904,20 @@ bool SetConfiguredShowQuanpinHelpcodeInCandidateWindow(bool enabled)
 
 const std::string &GetConfiguredInputMode()
 {
-    return g_input_mode;
+    static const std::string mode = "chinese";
+    return mode;
 }
 
 bool SetConfiguredInputMode(const std::string &mode)
 {
-    if (mode != "chinese" && mode != "japanese")
-    {
+    if (mode != "chinese")
         return false;
-    }
-    if (!WriteConfiguredValue("input", "mode", EscapeTomlBasicString(mode)))
-    {
-        return false;
-    }
-    g_input_mode = mode;
-    g_configured_input_mode_japanese.store(mode == "japanese", std::memory_order_relaxed);
-    // Choosing a language in settings is where the next cycle starts from;
-    // the cycle switch itself is independent of it.
-    g_active_input_mode.store(ActiveInputMode::Configured, std::memory_order_relaxed);
-    RefreshEffectiveTsfPreeditStyle();
-    NotifyImeServerInputSchemeChanged();
-    return true;
+    return WriteConfiguredValue("input", "mode", "\"chinese\"");
 }
 
 bool GetConfiguredTrilingualCycleEnabled()
 {
-    return g_trilingual_cycle_enabled.load(std::memory_order_relaxed);
+    return false;
 }
 
 bool SetConfiguredTrilingualCycleEnabled(bool enabled)

@@ -1,20 +1,20 @@
-#include "Private.h"
-#include "Globals.h"
-#include "EditSession.h"
-#include "MetasequoiaIME.h"
+#include "../../../engine/contracts/preedit_caret_map.h"
 #include "CandidateListUIPresenter.h"
+#include "CommitCandidateAndContinuePayload.h"
 #include "CompositionProcessorEngine.h"
+#include "EditSession.h"
+#include "FanyDefines.h"
+#include "FanyUtils.h"
+#include "Globals.h"
+#include "Ipc.h"
+#include "MetasequoiaIME.h"
 #include "MetasequoiaIMEBaseStructure.h"
+#include "Private.h"
+#include "PunctuationCommitText.h"
 #include <debugapi.h>
+#include <fmt/xchar.h>
 #include <minwindef.h>
 #include <string>
-#include <fmt/xchar.h>
-#include "FanyUtils.h"
-#include "Ipc.h"
-#include "CommitCandidateAndContinuePayload.h"
-#include "PunctuationCommitText.h"
-#include "FanyDefines.h"
-#include "../../../engine/contracts/preedit_caret_map.h"
 
 namespace
 {
@@ -436,80 +436,6 @@ HRESULT CMetasequoiaIME::_HandleCommitCandidateAndContinue(TfEditCookie ec, _In_
     return _HandleCompositionInputWorker(pCompositionProcessorEngine, ec, pContext, FANY_IME_NO_REQUEST_ID);
 }
 
-HRESULT CMetasequoiaIME::_HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext,
-                                                       const std::wstring &text)
-{
-    if (text.empty())
-    {
-        return S_OK;
-    }
-
-    if (!_voiceCompositionActive)
-    {
-        if (_pCompositionProcessorEngine)
-        {
-            _pCompositionProcessorEngine->PurgeVirtualKey();
-        }
-        GlobalIme::word_for_creating_word.clear();
-        GlobalIme::pending_create_word_preedit.clear();
-        _DeleteCandidateList(FALSE, pContext);
-        _voiceCompositionActive = true;
-    }
-
-    if (_pComposition == nullptr)
-    {
-        _StartComposition(pContext);
-    }
-
-    CStringRange voiceString;
-    voiceString.Set(text.c_str(), text.length());
-    return _AddComposingAndChar(ec, pContext, &voiceString);
-}
-
-HRESULT CMetasequoiaIME::_HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext,
-                                                       const std::wstring &text)
-{
-    _voiceCompositionActive = false;
-    if (_pCompositionProcessorEngine)
-    {
-        _pCompositionProcessorEngine->PurgeVirtualKey();
-    }
-    GlobalIme::word_for_creating_word.clear();
-    GlobalIme::pending_create_word_preedit.clear();
-
-    if (text.empty())
-    {
-        if (_pComposition == nullptr)
-        {
-            return S_OK;
-        }
-        return _HandleCompleteCommitFirst(ec, pContext);
-    }
-
-    CStringRange commitString;
-    commitString.Set(text.c_str(), text.length());
-    HRESULT hr = _AddCharAndFinalize(ec, pContext, &commitString);
-    if (FAILED(hr))
-    {
-        return hr;
-    }
-    return _HandleCompleteCommitFirst(ec, pContext);
-}
-
-HRESULT CMetasequoiaIME::_HandleCancelVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext)
-{
-    if (!_voiceCompositionActive && _pComposition == nullptr)
-    {
-        return S_OK;
-    }
-    _voiceCompositionActive = false;
-    if (_pCompositionProcessorEngine)
-    {
-        _pCompositionProcessorEngine->PurgeVirtualKey();
-    }
-    return _HandleCancel(ec, pContext);
-}
-
 //+---------------------------------------------------------------------------
 //
 // _HandleCompositionInput
@@ -535,6 +461,15 @@ HRESULT CMetasequoiaIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContex
         _HandleCompositionFinalize(ec, pContext, FALSE);
     }
 
+    // The key the resume was sent with brings back the spelling the host committed
+    // on a focus steal; the Server already rebuilt its session from the same one.
+    std::wstring resumedRaw;
+    if (requestId != 0 && requestId == _resumeRequestId)
+    {
+        resumedRaw.swap(_resumeEditRaw);
+        _resumeRequestId = 0;
+    }
+
     // Start the new (std::nothrow) compositon if there is no composition.
     if (!_IsComposing())
     {
@@ -545,6 +480,14 @@ HRESULT CMetasequoiaIME::_HandleCompositionInput(TfEditCookie ec, _In_ ITfContex
                             FALSE, pCompositionProcessorEngine ? pCompositionProcessorEngine->GetVirtualKeyLength() : 0,
                             E_FAIL);
             return E_FAIL;
+        }
+        if (!resumedRaw.empty() && pCompositionProcessorEngine)
+        {
+            pCompositionProcessorEngine->PurgeVirtualKey();
+            for (const wchar_t ch : resumedRaw)
+            {
+                pCompositionProcessorEngine->AddVirtualKey(ch);
+            }
         }
     }
 

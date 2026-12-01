@@ -1,10 +1,9 @@
 #pragma once
+#include "../local_modes/date_time_query.h"
+#include "../local_modes/local_query_result.h"
+#include "../shuangpin/shuangpin_profile.h"
 #include "input_session_types.h"
 #include "runtime_paths.h"
-#include "../english/english_dictionary.h"
-#include "../local_modes/local_query_result.h"
-#include "../local_modes/date_time_query.h"
-#include "../shuangpin/shuangpin_profile.h"
 #include <functional>
 #include <memory>
 
@@ -24,11 +23,9 @@ class CandidateQueries
     std::vector<WordItem> mixed(std::vector<WordItem> candidates, const std::string &prefix, SchemeType scheme,
                                 EnglishInputOptions english_options, MixedExpressiveOptions expressive_options,
                                 bool dedicated_english, LocalInputMode local_mode);
-    EnglishDictionary &english_dictionary();
 
   private:
     RuntimePaths paths_;
     ShuangpinProfile shuangpin_profile_;
-    std::unique_ptr<EnglishDictionary> english_dictionary_;
 };
 } // namespace metasequoia

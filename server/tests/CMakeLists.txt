@@ -1,82 +1,48 @@
 set(TEST_EXECUTABLE_NAME "MetasequoiaImeServerTests")
 
-add_executable(test_voice_control_dispatch src/test_voice_control_dispatch.cpp
-    ../src/ipc/voice_control_dispatch.cpp)
-target_include_directories(test_voice_control_dispatch PRIVATE ../src "${MSIME_ENGINE_DIR}")
-target_compile_features(test_voice_control_dispatch PRIVATE cxx_std_17)
-add_test(NAME voice_control_dispatch COMMAND test_voice_control_dispatch)
-
 set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/benchmark_model_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_date_time_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_v_mode_query.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_emoji_query.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_kaomoji_query.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_jianpin_query.cpp"
-    "${CMAKE_SOURCE_DIR}/src/clipboard/clipboard_history.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_kaomoji_sql.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_shuangpin_scheme.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_custom_shuangpin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_quanpin_scheme.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_wubi.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_japanese_romaji.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_shuangpin_query.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_engine_shuangpin_session.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_prefix_input_session.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_english_dictionary.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_mixed_english_placement.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_translation_gloss.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_default_config_credentials.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_online_translation_cache.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_azure_translation.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_chat_completions.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_cloud_translation_worker.cpp"
+    "${CMAKE_SOURCE_DIR}/src/cloud/azure_translation.cpp"
+    "${CMAKE_SOURCE_DIR}/src/cloud/cloud_translation.cpp"
     "${CMAKE_SOURCE_DIR}/src/cloud/translation_gloss.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_custom_translation.cpp"
-    "${CMAKE_SOURCE_DIR}/src/cloud/custom_translation.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_translation.cpp"
     "${CMAKE_SOURCE_DIR}/src/cloud/ai_translation.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ai/chat_completions.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ai/jev_client.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_jev_candidates.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_niutrans_translation.cpp"
-    "${CMAKE_SOURCE_DIR}/src/cloud/niutrans_translation.cpp"
+    "${CMAKE_SOURCE_DIR}/src/cloud/chat_completions.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_active_client_state.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_outbound_session_state.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_pipe_write_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_input_key_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_ui_owner.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_async_request_origin.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_assistant_cache_key.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ai/ai_assistant_cache_key.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_assistant_cache.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ai/ai_assistant_cache.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_assistant_request.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ai/ai_assistant_request.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_ui_action_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_translation_policy.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_context_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_ui_state.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_expansion_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_composition_selection_history.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_render_sync.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_lost_composition_guard.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_selection_replay_guard.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_serial_task_runner.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/serial_task_runner.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_shuangpin_preedit_display.cpp"
-    "${CMAKE_SOURCE_DIR}/src/utils/shuangpin_preedit_display.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_wheel_paging.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_view_model.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_text_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_settings_performance.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_file_monitor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_size_estimator.cpp"
     "${CMAKE_SOURCE_DIR}/src/utils/candidate_size_estimator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ipc_protocol_constants.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_composition_pipe.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_providers.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_vendor.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_ai_provider_store.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_reasoning_strip.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_voice_batch_protocol.cpp"
-    "${CMAKE_SOURCE_DIR}/src/voice-input/voice_batch_protocol.cpp"
-    "${CMAKE_SOURCE_DIR}/src/voice-input/voice_providers.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_floating_toolbar_visibility_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_caret_state_indicator_policy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_tray_menu_placement.cpp"
@@ -84,8 +50,6 @@ set(TEST_SOURCE_FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_user_dictionary_journal.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_template_merge.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_config_non_ascii_path.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_collocation_model.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_neural_model.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_network_proxy.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_dictionary_replay_non_ascii_path.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_candidate_skin_catalog_non_ascii_path.cpp"
@@ -106,16 +70,7 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/window/floating_toolbar_skin.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_system_font_family.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/test_dictionary_validation.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_stats_frame_decode.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_stats_aggregate.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_stats_overview.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/test_stats_store.cpp"
-    "${CMAKE_SOURCE_DIR}/src/statistics/stats_frames.cpp"
-    "${CMAKE_SOURCE_DIR}/src/statistics/stats_aggregate.cpp"
-    "${CMAKE_SOURCE_DIR}/src/statistics/stats_overview.cpp"
-    "${CMAKE_SOURCE_DIR}/src/statistics/stats_store.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/credential_protection.cpp"
-    "${CMAKE_SOURCE_DIR}/src/ai/ai_provider_store.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_credentials.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_appearance.cpp"
@@ -124,7 +79,6 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_input.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_keys.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_services.cpp"
-    "${CMAKE_SOURCE_DIR}/src/config/ime_config_shuangpin.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_template.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_theme.cpp"
     "${CMAKE_SOURCE_DIR}/src/config/ime_config_toml.cpp"
@@ -138,8 +92,6 @@ set(TEST_SOURCE_FILES
     "${CMAKE_SOURCE_DIR}/src/settings/dictionary_validation.cpp"
     # The catalog/download/delete behaviors under test live in collocation_model.cpp, so the
     # activation-fallback and id-guard cases link the real translation unit.
-    "${CMAKE_SOURCE_DIR}/src/settings/collocation_model.cpp"
-    "${CMAKE_SOURCE_DIR}/src/settings/neural_model.cpp"
     # Routing lives in dictionary_manager.cpp's HandleRequest, so the importHans dispatch test has
     # to link the real translation unit rather than restate the branch order.
     "${CMAKE_SOURCE_DIR}/src/settings/dictionary_manager.cpp"
@@ -173,7 +125,7 @@ add_dependencies(${TEST_EXECUTABLE_NAME} ${DICTIONARY_REPLAY_EXECUTABLE_NAME})
 target_link_libraries(${TEST_EXECUTABLE_NAME}
     PRIVATE
     MetasequoiaIme::Engine
-    MetasequoiaIme::Voice
+    
     nlohmann_json::nlohmann_json
     fmt::fmt
     spdlog::spdlog
@@ -189,9 +141,23 @@ target_link_libraries(${TEST_EXECUTABLE_NAME}
     shell32
     advapi32
     ole32
+    ws2_32
+    bcrypt
 )
 
 add_test(NAME ${TEST_EXECUTABLE_NAME} COMMAND ${TEST_EXECUTABLE_NAME})
+if(MSVC)
+    # Exercise the same delayed curl import used by the shipping Server.
+    target_link_libraries(${TEST_EXECUTABLE_NAME} PRIVATE delayimp)
+    target_link_options(${TEST_EXECUTABLE_NAME} PRIVATE /DELAYLOAD:libcurl.dll)
+endif()
+
+add_executable(test_zhja_dictionary_input src/test_zhja_dictionary_input.cpp)
+target_include_directories(test_zhja_dictionary_input PRIVATE "${MSIME_REPO_ROOT}")
+target_compile_definitions(test_zhja_dictionary_input PRIVATE
+    "MSIME_ZHJA_DATABASE_PATH=\"${MSIME_REPO_ROOT}/localization/english.db\"")
+target_link_libraries(test_zhja_dictionary_input PRIVATE MetasequoiaIme::Engine unofficial::sqlite3::sqlite3)
+add_test(NAME zhja_dictionary_input COMMAND test_zhja_dictionary_input)
 
 # The identical fixture file also runs in Engine's JavaScript contract CI.
 add_executable(test_webview_contract "${MSIME_ENGINE_DIR}/contracts/webview/test.cpp")

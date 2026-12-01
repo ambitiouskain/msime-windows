@@ -36,6 +36,8 @@ begin
     Exit;
   if MigratedFileConflicts(OldDir, NewDir, 'config.toml') then
     Result := '目标数据目录已有 config.toml，不能覆盖原有配置。请选择其他数据目录。'
+  else if MigratedFileConflicts(OldDir, NewDir, 'config.pre-lite.toml') then
+    Result := '目标数据目录已有不同的精简前配置备份，不能覆盖。请选择其他数据目录。'
   else if MigratedFileConflicts(OldDir, NewDir, 'custom_translations.txt') then
     Result :=
       '目标数据目录已有内容不同的 custom_translations.txt，不能覆盖原有的自定义翻译。' + #13#10 +
@@ -53,6 +55,7 @@ end;
 procedure DropMigratedConfigCopy(const OldDir, NewDir: String);
 begin
   DropMigratedCopy(OldDir, NewDir, 'config.toml');
+  DropMigratedCopy(OldDir, NewDir, 'config.pre-lite.toml');
   DropMigratedCopy(OldDir, NewDir, 'custom_translations.txt');
 end;
 
@@ -82,45 +85,4 @@ begin
 end;
 
 { 只改本次安装新生成的 config.toml。写入失败不中止安装：此时文件已经落盘，
-  中止只会留下一个缺登录任务和目录权限的半成品。改为提示用户到设置页手动关闭。}
-procedure ApplyNetworkChoiceToUserConfig;
-var
-  Lines: TArrayOfString;
-  Index: Integer;
-  Trimmed: String;
-  InGeneral: Boolean;
-  Problem: String;
-begin
-  if UserConfigExistedBeforeInstall or (NetworkPage = nil) then
-    Exit;
-  if NetworkPage.Values[CloudCandidatesIndex] then
-    Exit;
-
-  Problem := '缺少 cloud_candidates';
-  if not LoadStringsFromFile(UserConfigPath, Lines) then
-    Problem := '无法读取'
-  else
-  begin
-    InGeneral := False;
-    for Index := 0 to GetArrayLength(Lines) - 1 do
-    begin
-      Trimmed := Trim(Lines[Index]);
-      if (Length(Trimmed) > 0) and (Trimmed[1] = '[') then
-        InGeneral := (Trimmed = '[general]')
-      else if InGeneral and (Pos('cloud_candidates', Trimmed) = 1) then
-      begin
-        Lines[Index] := 'cloud_candidates = false';
-        if SaveStringsToUTF8FileWithoutBOM(UserConfigPath, Lines, False) then
-          Exit;
-        Problem := '无法保存';
-        Break;
-      end;
-    end;
-  end;
-
-  Log('Cannot apply cloud candidates choice to ' + UserConfigPath + ': ' + Problem);
-  SuppressibleMsgBox(
-    '无法把「不启用云候选」写入 ' + UserConfigPath + '（' + Problem + '）。' + #13#10 +
-    '云候选目前仍是开启状态，请在安装完成后到「设置 → 输入」里关闭它。',
-    mbError, MB_OK, IDOK);
-end;
+  中止只会留下一个缺登录任务和目录权限的半成品。改为提示用户到设置页确认选择。}

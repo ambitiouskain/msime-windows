@@ -53,6 +53,7 @@ pwsh -File ./Prepare-PackageFiles.ps1 -TargetVersion 1.2.3 -RepoRoot .. `
 | 场景 | 安装前配置 | 向导选择 | 安装后检查 |
 |---|---|---|---|
 | 首次安装 | 默认目录无配置 | 取消云候选 | 最终目录为 `false` |
+| 首次安装并主动启用 | 默认目录无配置 | 勾选云候选 | 最终目录为 `true` |
 | 首次安装并改目录 | 默认目录无配置，新目录为空 | 改目录并取消云候选 | 新目录为 `false` |
 | 目标目录已有配置 | 新目录有安装标记，`cloud_candidates = true` | 改到该目录 | 网络页跳过，配置保持 `true` |
 | 原目录已有配置 | 原目录的 `cloud_candidates = true`，新目录为空 | 升级时改目录 | 网络页跳过，新目录保持 `true` |
@@ -61,24 +62,28 @@ pwsh -File ./Prepare-PackageFiles.ps1 -TargetVersion 1.2.3 -RepoRoot .. `
 | 上次迁移只复制未删除 | 两处 `config.toml` 内容相同 | 重试升级 | 视为同一份，删掉原目录副本后继续 |
 | 配置搬不动 | 原目录 `config.toml` 被占用 | 升级时改目录 | 安装停止，原配置保持原样，不会装上出厂配置 |
 
-写回「不启用云候选」失败时不中止安装（此时文件已落盘，中止只会留下半成品），而是在其他安装后步骤完成后提示用户到设置页手动关闭。
+写回云候选选择失败时不中止安装（此时文件已落盘，中止只会留下半成品），而是在其他安装后步骤完成后提示用户到设置页确认开关。
 
 运行 `python installer/tests/test_cloud_choice.py` 检查生产安装器的时序：先查冲突再停进程，数据目录页也查冲突，写回选择排在必需的安装后步骤之后。
-Windows CI 运行 `installer/tests/cloud-choice.ps1`，用 Inno Setup 跑八个隔离场景。探针复用 `cloud_choice.iss` 里的判断、冲突、去重和失败函数，并按生产顺序用同样的 `robocopy /MOVE` 搬 `config.toml`；`MigrateUserDataDir` 里搬词库、皮肤和清理旧目录的部分不在探针里，完整安装包仍按上表在测试机检查。
+Windows CI 运行 `installer/tests/cloud-choice.ps1`，用 Inno Setup 跑九个隔离场景。探针复用 `cloud_choice.iss` 里的判断、冲突、去重和失败函数，并按生产顺序用同样的 `robocopy /MOVE` 搬 `config.toml`；`MigrateUserDataDir` 里搬词库、皮肤和清理旧目录的部分不在探针里，完整安装包仍按上表在测试机检查。
 
 ## 运行时依赖检查
 
-安装包不携带 VC 运行库，它是系统级共享组件。缺了它 Server 起不来，而这个故障出现在安装结束之后，用户看不到任何解释。所以 `msime_setup.iss` 的 `InitializeSetup` 在安装开始前先查一遍，缺了就当场说清楚，并给出下载地址。界面全部由 `msimeui` 以 Direct2D 绘制，不再依赖 WebView2 Runtime；旧版本留下的 WebView2 用户数据（`ProgramData\metasequoiaime\webview2`、`webview2-settings`，以及 `%LOCALAPPDATA%\metasequoiaime` 下的同名回退目录）由安装器在升级和卸载时清掉。
+安装包携带微软签名的 VC x64 运行库，可以离线补齐首次安装的依赖。`scripts/fetch-prerequisites.ps1` 按 `prerequisites/lock.json` 校验 SHA256、大小和微软 Authenticode 签名；`Prepare-PackageFiles.ps1` 再次校验摘要后收集到 `installer/prerequisites/`。界面由 `msimeui` 以 Direct2D 绘制，不依赖 WebView2 Runtime。
 
-- **Visual C++ 2015–2022 可再发行组件包（x64）**：读 `Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64` 的 `Installed` / `Major` / `Minor`，`HKLM32` 和 `HKLM64` 两个视图都查。要求 **14.40 以上**（常量 `VCRuntimeMinMinor`）：`server_exe\` 里的 exe 用 MSVC 14.40+（VS 2022 17.10 起）编译并导入 `msvcp140.dll`，这一版起 `std::mutex` 的构造函数是 constexpr，配上更旧的 `msvcp140.dll` 会在第一次加锁时访问冲突、无声闪退——设置页「点了没反应」就是这个现象。装了 2019 / 早期 2022 运行库的机器同样有 `Installed=1`，所以必须比版本号。构建工具链升级到要求更高 redist 时同步调高这个常量。32 位 TSF DLL 用静态 CRT（`windows/CMakeLists.txt` 的 `CMAKE_MSVC_RUNTIME_LIBRARY`），所以不检查 x86 redist
+- **Visual C++ v14 可再发行组件包（x64）**：读 `Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64` 的 `Installed` / `Major` / `Minor`，`HKLM32` 和 `HKLM64` 两个视图都查。要求 **14.44 以上**（常量 `VCRuntimeMinMinor`），与本包使用的 MSVC 14.44 构建工具链一致。运行库不得低于编译器版本，工具链升级时须同步门槛与锁。32 位 TSF DLL 使用静态 CRT，因此不需要另装 x86 redist。
 - **不要改成查 `System32` 里的 DLL。** Setup.exe 是 32 位进程，Pascal Script 的 `FileExists` 会被 WOW64 重定向到 `SysWOW64`，查到的是 x86 运行库；只装了 x64 redist 的机器会被误判成缺少 x64 运行库。绕开重定向的办法不可移植：`EnableFsRedirection` 在 Inno Setup 7 里已被移除，而它的替代品在 CI 用的 6.x 里还不存在
-- 缺组件或版本过旧时弹一次对话框，区分「没装」和「已装 x.y 但过旧」，列出直接下载链接（`https://aka.ms/vc14/vc_redist.x64.exe`）和说明页：选「是」直接下载安装包并结束安装，选「否」继续装。**不阻断安装**——用户可能马上就要去补组件，也可能只是在准备环境。静默安装（CI、批量部署）用 `SuppressibleMsgBox` 默认「否」直接继续，缺什么已经写进安装日志（`/LOG=`）
+- 缺组件或版本过旧时，`PrepareToInstall` 在停止进程、迁移或清理用户数据之前运行随包的 `/install /quiet /norestart`，完成后重新检查注册表。运行库安装失败会停止本次安装；微软返回 3010/1641 时提示重启后重新运行，尚不改动输入法文件。已有合格运行库时直接跳过，安装过程不为系统依赖联网。
+- `installer/tests/test_vc_runtime.py` 校验生产时序；`installer/tests/vc-runtime.ps1` 把结果处理函数编入临时 Inno 探针，验证成功、失败、版本复查和重启分支，不运行微软运行库或正式安装器。
+
+完整包使用 `localization/english.db` 覆盖原始词库中的同名文件。`localization/lock.json` 固定这份中日词库的摘要与 248216 条 `zh_en_glosses` 记录数；打包前检查 SQLite 完整性和中文主键索引，缺失或校验失败即中止，不回退到官方英文词库。默认不勾选云候选。`zhja_online_cache.db` 及 SQLite sidecar 与用户词库一样在升级时保留、换数据目录时迁移。
 
 ## 依赖
 
 - Windows 10/11，PowerShell 7（`pwsh`）
 - [Inno Setup](https://jrsoftware.org/isinfo.php) 6.6 或更高版本
 - Windows SDK（提供 `signtool.exe`）
+- `scripts/fetch-prerequisites.ps1` 准备 `prerequisites/lock.json` 钉住的微软 VC x64 运行库。下载地址的内容若已更新且摘要不同，脚本拒绝替换，需明确评审新的锁。
 - 先初始化本仓 submodule，并完成 `windows/`、`server/` 的 Release 编译。Release 构建必须生成同目录 PDB；打包脚本会拒绝缺少匹配符号的产物（符号是否随包安装是另一回事，由 `-IncludeSymbols` 决定）。
 - 本地测试包的词库从与本仓同级的 `msime-dictionary` 检出构建（见下文 `build-dictionary.py`），`Invoke-LocalTest.ps1` 打完整包前会自动调用，不再下载产品锁的 Release；需要复现发布用的词库时再手动运行 `python scripts/product_lock.py fetch-dictionaries --staging-root .`。
 - 词格整句打分用的 `sc.lm` 由 `scripts\build-language-model.ps1` 从 `language-model\lock.json` 钉住的上游语料转换而来。`Invoke-LocalTest.ps1` 打完整包前会自动调它，一般不用手工执行；首次运行要下 ~75 MB 并转换一次，之后摘要对得上就直接跳过。

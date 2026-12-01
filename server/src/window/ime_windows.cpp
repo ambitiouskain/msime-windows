@@ -1,26 +1,27 @@
-#include "global/globals.h"
-#include "config/ime_config.h"
-#include "ipc/ipc.h"
 #include "ime_windows.h"
-#include "window/candidate_presenter.h"
-#include "window/floating_toolbar_presenter.h"
-#include "window/tray_menu_presenter.h"
+#include "config/ime_config.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
-#include <algorithm>
-#include <cmath>
-#include <memory>
-#include <string>
-#include <fmt/xchar.h>
-#include "utils/window_utils.h"
-#include <dwmapi.h>
+#include "global/globals.h"
 #include "ipc/event_listener.h"
-#include "window_hook.h"
-#include "window/caret_state_indicator.h"
-#include "window/caret_state_indicator_policy.h"
+#include "ipc/ipc.h"
 #include "log/candidate_diag_log.h"
 #include "resource/resource.h"
+#include "utils/config_file_monitor.h"
+#include "utils/window_utils.h"
+#include "window/candidate_presenter.h"
+#include "window/caret_state_indicator.h"
+#include "window/caret_state_indicator_policy.h"
+#include "window/floating_toolbar_presenter.h"
 #include "window/ime_windows_internal.h"
+#include "window/tray_menu_presenter.h"
+#include "window_hook.h"
+#include <algorithm>
+#include <cmath>
+#include <dwmapi.h>
+#include <fmt/xchar.h>
+#include <memory>
+#include <string>
 
 #pragma comment(lib, "dwmapi.lib")
 
@@ -391,15 +392,17 @@ int CreateCandidateWindow(HINSTANCE hInstance)
     FloatingToolbarPresenter::Instance().Bind(hwnd_ftb);
 
     // Cloaked show: the hosts are on a real monitor but invisible to the user
-    // until their presenters uncloak them.
+    // until their presenters uncloak them. The tray menu stays hidden instead:
+    // PlaceAndShow shows it and Hide hides it again, and it draws nothing until
+    // opened, so a cloaked "visible" menu only listed an idle window for every
+    // window enumerator.
     ShowHostWindowCloaked(hwnd_cand);
-    ShowHostWindowCloaked(hwnd_menu);
     ShowHostWindowCloaked(hwnd_ftb);
     ApplyConfiguredFloatingToolbarVisibility(L"startup");
     UpdateWindow(hwnd_ftb);
 
-    /* 监听文本配置文件变化，并同步到运行中的候选框。Settings 已是独立进程。 */
-    SetTimer(hwnd_cand, TIMER_ID_CONFIG_SYNC, 300, nullptr);
+    ConfigFileMonitor config_monitor;
+    config_monitor.Start({GetImeConfigPath()});
 
     /* floating toolbar：再确认一次落在主屏右下角 */
     SetTimer(hwnd_ftb, TIMER_ID_PLACE_FTB, 200, nullptr);
@@ -430,17 +433,12 @@ int CreateCandidateWindow(HINSTANCE hInstance)
         0,                           //
         WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 
-    MSG msg;
-    while (GetMessage(&msg, NULL, 0, 0))
-    {
-        TranslateMessage(&msg);
-        DispatchMessage(&msg);
-    }
+    const int result = config_monitor.RunMessageLoop(hwnd_cand, TIMER_ID_CONFIG_SYNC);
 
     /* 卸载钩子 */
     UnhookWindowsHookEx(g_hHook);
 
-    return (int)msg.wParam;
+    return result;
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)

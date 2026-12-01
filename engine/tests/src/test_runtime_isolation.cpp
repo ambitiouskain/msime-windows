@@ -1,19 +1,18 @@
-#include <metasequoia/session.h>
+#include "../../contracts/assets/assets.h"
 #include "../../core/data_path.h"
 #include "../../core/input_session.h"
 #include "../../core/pinyin_decoder.h"
-#include "../../japanese/japanese_sentence_decoder.h"
-#include "engine/ngram/language_model.h"
-#include "../../contracts/assets/assets.h"
 #include "../../user_dictionary/user_dictionary_journal.h"
+#include "engine/ngram/language_model.h"
 #include "test_directory_cleanup.h"
-#include <sqlite3.h>
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <future>
+#include <metasequoia/session.h>
+#include <sqlite3.h>
 #include <stdexcept>
-#include <cstdio>
 
 namespace
 {
@@ -77,11 +76,12 @@ void make_resources(const std::filesystem::path &path, const std::string &word)
                                                 "CREATE TABLE quick_parases(key TEXT,value TEXT,weight INTEGER);"
                                                 "INSERT INTO quick_parases VALUES('x','" +
                                                 word + "短语',10);");
-    require(EnglishDictionary::ensure_schema(path_to_utf8(path / assets::english_dictionary)),
-            "English fixture failed");
+    execute(path / assets::english_dictionary,
+            "CREATE TABLE english_words(word TEXT,display TEXT,weight INTEGER,PRIMARY KEY(word,display));CREATE TABLE "
+            "zh_en_glosses(chinese TEXT PRIMARY KEY,english_gloss TEXT)");
     execute(path / assets::english_dictionary,
             "INSERT INTO english_words(word,display,weight) VALUES('hello','hello',10);");
-    std::ofstream(path / assets::translations) << "hello\t" << word << "翻译\n";
+    std::ofstream(path / assets::translations) << "你\t" << word << "翻译\n";
     std::ofstream(path / assets::helpcode_lantian) << word << "=aa\n拟=cc\n";
     std::ofstream(path / assets::helpcode_xiaohe) << word << "=cc\n拟=aa\n";
 }
@@ -104,41 +104,7 @@ void test_runtime_isolation()
     make_resources(resource_b, "妮");
     make_japanese_model(resource_a / assets::japanese_model, "甲");
     make_japanese_model(resource_b / assets::japanese_model, "乙");
-    {
-        const auto path = root / "mapped-japanese.dat";
-        make_japanese_model(path, "甲");
-        japanese::JapaneseSentenceDecoder original(path_to_utf8(path));
-        require(original.ready() && original.ExactLemmas("かな").front().surface == "甲",
-                "Japanese model mapping did not load");
-        const auto replacement = root / "replacement-japanese.dat";
-        make_japanese_model(replacement, "乙");
-        // Publishers replace files, never truncate mapped inodes in place.
-        std::filesystem::remove(path);
-        std::filesystem::rename(replacement, path);
-        japanese::JapaneseSentenceDecoder updated(path_to_utf8(path));
-        require(updated.ready() && updated.ExactLemmas("かな").front().surface == "乙" &&
-                    original.ExactLemmas("かな").front().surface == "甲",
-                "Replacing a model altered an existing decoder");
-        const auto valid = bytes(path);
-        const auto bad = root / "invalid-japanese.dat";
-        const auto rejected = [&](const std::string &data) {
-            {
-                std::ofstream output(bad, std::ios::binary);
-                output.write(data.data(), data.size());
-            }
-            japanese::JapaneseSentenceDecoder decoder(path_to_utf8(bad));
-            require(!decoder.ready() && decoder.ExactLemmas("かな").empty(), "Invalid Japanese model accepted");
-        };
-        for (size_t length : {size_t(0), size_t(55), size_t(77), valid.size() - 1})
-            rejected(valid.substr(0, length));
-        auto invalid_offset = valid;
-        invalid_offset.replace(24, 8, 8, char(0xff));
-        rejected(invalid_offset);
-        auto invalid_reading = valid;
-        invalid_reading[60] = char(0xff);
-        invalid_reading[61] = char(0xff);
-        rejected(invalid_reading);
-    }
+
     const auto reject_overlap = [&](const std::filesystem::path &resources, const std::filesystem::path &user,
                                     const std::filesystem::path &cache) {
         bool rejected = false;
@@ -202,47 +168,7 @@ void test_runtime_isolation()
         require(session.punctuation('"').commit == std::optional<std::string>("”"),
                 "Punctuation mode reset quote pairing");
     }
-    {
-        SessionOptions options;
-        options.paths = paths_a;
-        options.scheme = SchemeType::Shuangpin;
-        options.shuangpin_profile = GetMicrosoftShuangpinProfile();
-        options.learning = false;
-        Session session(options);
-        require(!session.character(';').handled, "Microsoft semicolon started a syllable");
-        session.character('n');
-        const auto ing = session.character(';');
-        require(ing.handled && !ing.commit && session.snapshot().preedit == "n;",
-                "Public Session rejected Microsoft ing final");
-        const auto query = session.online_query();
-        require(query && query->query_text == "ning", "Microsoft ing lost its canonical query");
-        require(!session.character(';').handled && session.snapshot().preedit == "n;",
-                "Microsoft semicolon accepted outside the final position");
-        session.command(Command::Backspace);
-        require(session.snapshot().preedit == "n", "Microsoft final could not be erased");
-        session.command(Command::Cancel);
-        type(session, "ni'n");
-        require(session.character(';').handled && session.snapshot().preedit == "ni'n;",
-                "Microsoft final after a manual separator was rejected");
-        session.command(Command::MoveLeft);
-        session.command(Command::DeleteForward);
-        // Leave a suffix so the replacement exercises the middle-edit path.
-        session.command(Command::MoveEnd);
-        type(session, "ni");
-        session.command(Command::MoveLeft);
-        session.command(Command::MoveLeft);
-        require(session.character(';').handled && session.snapshot().editing_text == "ni'n;ni",
-                "Microsoft ing could not be inserted before a suffix");
-        session.command(Command::Cancel);
-        type(session, "ni'");
-        require(!session.character(';').handled && session.snapshot().preedit == "ni'",
-                "Microsoft separator was counted as a syllable initial");
-        options.shuangpin_profile = GetXiaoheShuangpinProfile();
-        Session xiaohe(options);
-        xiaohe.character('n');
-        require(!xiaohe.character(';').handled && xiaohe.snapshot().preedit == "n",
-                "Microsoft semicolon leaked to Xiaohe");
-    }
+
     {
         SessionOptions options;
         options.paths = paths_a;
@@ -293,7 +219,7 @@ void test_runtime_isolation()
         type(session, "ni");
         require(session.snapshot().caret_position == 2, "New composition inherited the old caret");
     }
-    for (const char marker : {'Y', 'J', 'E', 'M', 'K', 'U', 'R'})
+    for (const char marker : {'J', 'K', 'U'})
     {
         SessionOptions options;
         options.paths = paths_a;
@@ -315,34 +241,7 @@ void test_runtime_isolation()
         require(session.snapshot().editing_text.empty() && session.snapshot().caret_position == 0,
                 "Cancel retained local-mode editing state");
     }
-    for (const auto scheme : {SchemeType::Shuangpin, SchemeType::Wubi, SchemeType::JapaneseRomaji})
-    {
-        SessionOptions options;
-        options.paths = paths_a;
-        options.scheme = scheme;
-        options.learning = false;
-        Session session(options);
-        type(session, "ka");
-        session.command(Command::MoveLeft);
-        session.command(Command::Backspace);
-        session.character('k');
-        require(session.snapshot().editing_text == "ka" && session.snapshot().caret_position == 1,
-                "Scheme edit used rendered text instead of raw source");
-        session.switch_scheme(SchemeType::Quanpin);
-        require(session.snapshot().caret_position == 0, "Scheme change retained the old caret");
-    }
-    {
-        SessionOptions options;
-        options.paths = paths_a;
-        Session session(options);
-        session.set_dedicated_english(true);
-        type(session, "ello");
-        session.command(Command::MoveHome);
-        session.character('H');
-        require(session.snapshot().editing_text == "Hello" && session.snapshot().caret_position == 1 &&
-                    session.snapshot().candidates.front().word == "hello",
-                "English middle edit lost case or candidates");
-    }
+
     {
         execute(paths_a.dictionary(assets::main_dictionary),
                 "CREATE TABLE tbl_1_h(key TEXT,jp TEXT,value TEXT,weight INTEGER);"
@@ -427,57 +326,7 @@ void test_runtime_isolation()
         a.character('x');
         require(a.snapshot().candidates.front().word == "你短语", "Mixed quick phrases ignored runtime paths");
     }
-    {
-        SessionOptions options;
-        options.paths = paths_a;
-        options.learning = false;
-        Session session(options);
-        type(session, "ni'ni");
-        const auto view = session.snapshot();
-        const auto selected = std::find_if(view.candidates.begin(), view.candidates.end(),
-                                           [](const auto &item) { return item.word == "拟"; });
-        require(selected != view.candidates.end(), "No alternate first-segment candidate");
-        require(session.finish(static_cast<std::size_t>(selected - view.candidates.begin())).commit == "拟你",
-                "Finishing ignored the highlight or dropped the remaining segment");
-        require(session.snapshot().preedit.empty(), "Finishing left an active composition");
-        require(!session.finish().handled, "Finishing an empty session consumed input");
-        type(session, "ni");
-        require(session.finish(9999).commit == "ni", "Invalid highlight did not preserve raw input");
 
-        session.set_helpcode_enabled(false);
-        type(session, "ni");
-        require(!session.character('C').handled, "Disabled helpcode still consumed uppercase input");
-        session.set_helpcode_enabled(true);
-        require(session.character('C').handled && session.snapshot().candidates.front().word == "拟",
-                "Re-enabling helpcode did not update this composition");
-        session.command(Command::Cancel);
-        session.set_dedicated_english(true);
-        require(session.snapshot().dedicated_english, "Empty dedicated English mode was lost in the snapshot");
-        type(session, "hel");
-        require(session.snapshot().dedicated_english && session.snapshot().preedit == "hel",
-                "Dedicated English state was not represented in the snapshot");
-        session.set_dedicated_english(false);
-        require(!session.snapshot().dedicated_english && session.snapshot().preedit.empty(),
-                "Leaving dedicated English left stale snapshot state");
-    }
-    {
-        SessionOptions options_a;
-        options_a.paths = paths_a;
-        options_a.scheme = SchemeType::JapaneseRomaji;
-        SessionOptions options_b;
-        options_b.paths = paths_b;
-        options_b.scheme = SchemeType::JapaneseRomaji;
-        Session a(options_a), b(options_b);
-        type(a, "kana");
-        type(b, "kana");
-        const auto has = [](const Session &session, const std::string &word) {
-            const auto snapshot = session.snapshot();
-            return std::any_of(snapshot.candidates.begin(), snapshot.candidates.end(),
-                               [&](const auto &candidate) { return candidate.word == word; });
-        };
-        require(has(a, "甲") && !has(a, "乙"), "Japanese session A used another model");
-        require(has(b, "乙") && !has(b, "甲"), "Japanese session B reused the first model");
-    }
     // Explicit pinning must use the selected canonical key, preserve input, and survive replay.
     const auto pin_resources = root / "pin-resources";
     make_resources(pin_resources, "你");
@@ -490,7 +339,7 @@ void test_runtime_isolation()
             "INSERT INTO english_words(word,display,weight) VALUES('help','help',5);");
     const auto pin_main_bytes = bytes(pin_resources / assets::main_dictionary);
     const auto pin_english_bytes = bytes(pin_resources / assets::english_dictionary);
-    for (const auto scheme : {SchemeType::Quanpin, SchemeType::Shuangpin, SchemeType::Wubi})
+    for (const auto scheme : {SchemeType::Quanpin})
     {
         const auto suffix = std::to_string(static_cast<int>(scheme));
         const auto user = root / ("position-user-" + suffix);
@@ -542,28 +391,7 @@ void test_runtime_isolation()
                     replayed.snapshot().candidates.front().word == "你好",
                 "Clearing slot did not restore dictionary order");
     }
-    for (const int mode : {0, 1, 2})
-    {
-        SessionOptions options;
-        options.paths = prepare_runtime_paths(pin_resources, root / ("fixed-english-" + std::to_string(mode)),
-                                              root / ("fixed-english-cache-" + std::to_string(mode)), "v1");
-        options.learning = false;
-        options.english.mixed_candidates = mode == 2;
-        Session session(options);
-        if (mode == 1)
-            session.character('Y', true);
-        else if (mode == 0)
-            session.set_dedicated_english(true);
-        type(session, "he");
-        const auto before = session.snapshot();
-        const auto found = std::find_if(before.candidates.begin(), before.candidates.end(),
-                                        [](const auto &word) { return word.word == "help"; });
-        require(found != before.candidates.end(), "Missing English fixed-slot fixture");
-        const auto fixed = session.fix_position(static_cast<std::size_t>(found - before.candidates.begin()), 1);
-        require(fixed.handled && !fixed.diagnostic && session.snapshot().candidates.front().word == "help",
-                "English fixed slot was not applied");
-        require(session.clear_position(0).handled, "English fixed slot could not be cleared");
-    }
+
     const auto pin_word = [&](Session &session, const std::string &word) {
         const auto before = session.snapshot();
         const auto selected = std::find_if(before.candidates.begin(), before.candidates.end(),
@@ -579,7 +407,7 @@ void test_runtime_isolation()
                 "Pin did not refresh dictionary candidate order");
         require(!session.pin(before.candidates.size() + 100).handled, "Invalid pin index was accepted");
     };
-    for (const auto scheme : {SchemeType::Quanpin, SchemeType::Shuangpin, SchemeType::Wubi})
+    for (const auto scheme : {SchemeType::Quanpin})
     {
         const auto suffix = std::to_string(static_cast<int>(scheme));
         const auto user = root / ("pin-user-" + suffix);
@@ -601,41 +429,6 @@ void test_runtime_isolation()
         Session replayed(options);
         type(replayed, input);
         require(replayed.snapshot().candidates.front().word == "拟好", "Pin did not survive generation replay");
-    }
-    for (const bool temporary : {false, true})
-    {
-        SessionOptions options;
-        const std::string suffix = temporary ? "temporary" : "dedicated";
-        const auto user = root / ("pin-english-user-" + suffix);
-        const auto cache = root / ("pin-english-cache-" + suffix);
-        options.paths = prepare_runtime_paths(pin_resources, user, cache, "v1");
-        options.learning = false;
-        {
-            Session session(options);
-            if (temporary)
-                session.character('Y', true);
-            else
-                session.set_dedicated_english(true);
-            type(session, "he");
-            pin_word(session, "help");
-        }
-        options.paths = prepare_runtime_paths(pin_resources, user, cache, "v2");
-        Session replayed(options);
-        replayed.set_dedicated_english(true);
-        type(replayed, "he");
-        require(replayed.snapshot().candidates.front().word == "help", "English pin did not survive replay");
-        replayed.command(Command::Cancel);
-        type(replayed, "zzzz");
-        require(!replayed.pin(0).handled, "Generated candidate accepted dictionary pinning");
-    }
-    {
-        SessionOptions options;
-        options.paths = prepare_runtime_paths(pin_resources, root / "pin-mixed-user", root / "pin-mixed-cache", "v1");
-        options.learning = false;
-        options.english.mixed_candidates = true;
-        Session mixed(options);
-        type(mixed, "he");
-        pin_word(mixed, "help");
     }
     {
         SessionOptions options;
@@ -680,7 +473,7 @@ void test_runtime_isolation()
         require(dictionary.find_candidate("ni", "伱").has_value(), "Upgrade lost user phrase replay");
         EnglishDictionary english(path_to_utf8(paths_v2.dictionary(assets::english_dictionary)), false,
                                   path_to_utf8(paths_v2.resource(assets::translations)));
-        require(english.query_chinese_gloss("hello") == "你翻译", "Translation sidecar did not use resource path");
+        require(english.query_english_gloss("你") == "你翻译", "Translation sidecar did not use resource path");
     }
     {
         QuanpinDictionary dictionary({}, paths_v2);

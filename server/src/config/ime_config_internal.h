@@ -4,6 +4,7 @@
 // 现在跨文件使用的配置状态、常量与辅助函数。只给 server/src/config/ime_config*.cpp 包含，
 // 其他地方不要引用。
 
+#include "config/ime_config.h"
 #include <Windows.h>
 #include <atomic>
 #include <cstdint>
@@ -16,7 +17,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include "config/ime_config.h"
 
 namespace ime_config_detail
 {
@@ -270,13 +270,10 @@ extern std::string g_theme_emoji;
 extern std::string g_theme_screen_keyboard;
 extern std::string g_theme_handwriting;
 extern std::string g_theme_voice;
-extern std::shared_mutex g_voice_input_mutex;
-extern VoiceInputConfig g_voice_input;
-extern AiAssistantConfig g_ai_assistant;
-extern TencentTmtConfig g_tencent_tmt;
-extern CustomTranslationConfig g_custom_translation;
-extern NiuTransConfig g_niutrans;
+extern AzureTranslatorConfig g_azure_translator;
+extern SelfHostedTranslationConfig g_selfhost_translation;
 extern std::string g_translation_provider;
+extern bool g_translation_online_enabled;
 extern std::mutex g_network_proxy_mutex;
 extern NetworkProxyConfig g_network_proxy; // guarded by g_network_proxy_mutex
 extern FrequencyAdjustmentConfig g_frequency_adjustment;
@@ -289,13 +286,11 @@ void RefreshEffectiveTsfPreeditStyle();
 // ime_config_shuangpin.cpp：内置方案直接返回 true；自定义方案重新读文件、解析并登记给引擎，
 // 文件缺失或写错时返回 false，调用方据此回落到小鹤。
 bool LoadShuangpinSchema(const std::string &schema);
-VoiceInputConfig SnapshotVoiceInput();
 bool IsValidCandidateSkinId(const std::string &skin);
 bool IsValidCandidateFixedBadgeStyle(const std::string &style);
 bool IsValidCandidateAiBadgeStyle(const std::string &style);
 bool IsValidSettingsWindowLinger(const std::string &linger);
 bool IsValidTranslationTargetLanguage(const std::string &language);
-std::string AiAssistantTokenSlotKey(std::string_view provider);
 // ime_config_services.cpp：按当前各段全局配置重建候选词翻译快照。改动 provider、腾讯云、
 // 自定义翻译、小牛翻译或 AI 辅助服务商配置的地方，改完都要调一次。
 void PublishTranslationConfig();

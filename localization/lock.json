@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "file": "english.db",
+  "source_language": "zh",
+  "target_language": "ja",
+  "sha256": "2d3a077f922d9958d058a8ecfef0c87ae2d70e96d212f384c379f7ed5ae41d09",
+  "zh_en_glosses_rows": 248216
+}

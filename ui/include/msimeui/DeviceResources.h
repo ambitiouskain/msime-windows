@@ -83,6 +83,12 @@ class DeviceResources
     // the GPU driver takes a few hundred milliseconds, so a window that calls this early
     // gets that time back on its first frame.
     static void PrewarmComposition();
+    // Composition targets created afterwards draw on the WARP software rasterizer instead of
+    // the GPU. A hardware device loads the display driver into the process, which keeps
+    // dozens of driver threads and tens of MB of private memory alive for its lifetime; a
+    // long-running process that only draws small windows can opt out of that here. Call it
+    // before the first composition target or PrewarmComposition.
+    static void SetSoftwareRendering(bool enabled);
     // An opaque composition surface ignores alpha, which lets Direct2D draw ClearType
     // text. Takes effect when the composition surface is next created.
     void SetCompositionOpaque(bool opaque);
@@ -111,6 +117,10 @@ class DeviceResources
     void Resize(UINT width, UINT height);
     void DiscardTarget();
     HRESULT Present();
+    // Drops the caches Direct2D and the Direct3D runtime keep between frames (intermediate
+    // effect textures, glyph atlases, staging buffers). Call it once a window has gone idle,
+    // outside BeginDraw/EndDraw; the next frame rebuilds what it needs.
+    void TrimMemory();
 
     /// Rendering DPI override for windows whose system DPI diverges from the
     /// content's true scale (e.g. an RDP session syncs the client's display

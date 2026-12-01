@@ -1,9 +1,9 @@
 #pragma once
 
+#include "DeferredKeyFailurePolicy.h"
+#include "Ipc.h"
 #include "KeyHandlerEditSession.h"
 #include "MetasequoiaIMEBaseStructure.h"
-#include "Ipc.h"
-#include "DeferredKeyFailurePolicy.h"
 #include "char_classify.h"
 #include <atomic>
 #include <chrono>
@@ -166,6 +166,8 @@ constexpr ULONGLONG PAIRED_PUNCTUATION_CARET_TIMEOUT_MS = 2000;
 constexpr int PAIRED_PUNCTUATION_CARET_MAX_STEPS = 8;
 constexpr size_t PAIRED_PUNCTUATION_MAX_DEPTH = 16;
 constexpr UINT FOCUS_LOSS_DEFER_MS = 300;
+// How long a spelling the host committed on a focus steal can still be resumed.
+constexpr ULONGLONG RESUMABLE_SPELLING_TTL_MS = 60000;
 // Chromium hosts fire a burst of OnSetFocus per window switch; coalesce them
 // into one resend instead of one packet per callback.
 constexpr UINT FOCUS_STATUS_RESEND_DELAY_MS = 50;
@@ -290,9 +292,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     HRESULT _HandleInsertText(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
     HRESULT _HandleCycleInputMode(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
     HRESULT _HandleCommitCandidateAndContinue(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &payload);
-    HRESULT _HandleUpdateVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
-    HRESULT _HandleCommitVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext, const std::wstring &text);
-    HRESULT _HandleCancelVoiceComposition(TfEditCookie ec, _In_ ITfContext *pContext);
 
     // key event handlers for composition object.
     HRESULT _HandleCompositionInput(TfEditCookie ec, _In_ ITfContext *pContext, WCHAR wch, uint64_t requestId);
@@ -573,9 +572,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _PostServerInsertText(_In_z_ const WCHAR *text);
     bool _PostServerTextDelivery(UINT windowMessage, _In_z_ const WCHAR *text);
     bool _TakeServerCandidateCommit(UINT token, _Out_ WorkerCandidateCommit &request);
-    void _ResetVoiceCompositionAssemble();
-    void _AssembleVoiceCompositionFrame(const FanyImeNamedpipeDataToTsfWorkerThread &buf);
-    void _DispatchUnsolicitedVoiceText(WPARAM wParam, KEYSTROKE_FUNCTION function);
     struct WorkerCompartmentSwitch
     {
         UINT messageType = 0;
@@ -649,6 +645,11 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
                                UINT modifiersDown, const _KEYSTROKE_STATE &keyState, bool scheduleDrain = true);
     bool _QueueDeferredPreservedKey(_In_ ITfContext *pContext, REFGUID preservedKey);
     void _ClearDeferredKeyDowns();
+    // Composition resume after a focus steal (see _resumableRaw).
+    bool _KeepTerminatedSpellingForResume(TfEditCookie ec, _In_ ITfContext *pContext,
+                                          _In_ ITfComposition *pComposition);
+    void _ArmCompositionResume(_In_ ITfContext *pContext, WCHAR wch, const _KEYSTROKE_STATE &keyState, bool isEaten);
+    void _ForgetResumableSpelling();
     void _ScheduleDeferredKeyDownDrain();
     void _DrainOneDeferredKeyDown();
     void _TryLeaveServerUnavailableFallback();
@@ -930,11 +931,6 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     // (_TerminateComposition can re-enter OnCompositionTerminated). Reset when
     // the next composition is created; see _CaptureCompositionStats.
     std::atomic<bool> _compositionStatsCaptured{false};
-    std::wstring _voiceCompositionAssemble;
-    UINT _voiceCompositionAssembleMsg = 0;
-    wchar_t _voiceCompositionAssembleGeneration = 0;
-    bool _voiceCompositionAssembleActive = false;
-    bool _voiceCompositionActive = false;
     std::atomic<bool> _localSessionResetPending;
     std::atomic<UINT> _localSessionResetToken;
     bool _localResetEditSessionQueued;
@@ -971,6 +967,20 @@ class CMetasequoiaIME : public ITfTextInputProcessorEx,
     bool _deferredProjectedDoubleSingleByteOpen;
     size_t _deferredProjectedInputLength;
     std::wstring _deferredProjectedRawInput;
+    // A host commits the visible composition when another process takes the foreground
+    // (Chromium on window blur, WPF and Win32 edits likewise), leaving the raw spelling behind
+    // as plain letters. OnCompositionTerminated takes that spelling back out of the document
+    // and keeps it here; the next letter typed into the same document within
+    // RESUMABLE_SPELLING_TTL_MS starts its composition from it again, and the Server rebuilds
+    // its session from the same spelling (FanyImePipeFlags::CompositionResume).
+    std::wstring _resumableRaw;
+    ITfDocumentMgr *_pResumableDocMgr = nullptr;
+    ULONGLONG _resumableTick = 0;
+    // Armed in OnKeyDown for the one key that resumes, sent with it, then applied by the edit
+    // session of exactly that request.
+    std::wstring _resumePendingRaw;
+    std::wstring _resumeEditRaw;
+    uint64_t _resumeRequestId = 0;
     size_t _deferredProjectedCaret;
     bool _deferredProjectedCandidateActive;
     uint64_t _deferredKeyFocusGeneration;

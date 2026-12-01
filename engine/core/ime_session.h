@@ -1,14 +1,13 @@
 #pragma once
 
+#include "../contracts/mid_sentence_helpcode.h"
+#include "../providers/provider_registry.h"
+#include "../schemes/input_scheme.h"
+#include "../shuangpin/shuangpin_profile.h"
 #include "composition_state.h"
 #include "input_session_types.h"
 #include "scheme_type.h"
 #include "sentence_association_options.h"
-#include "../providers/provider_registry.h"
-#include "../schemes/input_scheme.h"
-#include "../schemes/wubi_scheme.h"
-#include "../contracts/mid_sentence_helpcode.h"
-#include "../shuangpin/shuangpin_profile.h"
 #include <memory>
 
 class ImeSession
@@ -110,8 +109,9 @@ class ImeSession
     // composition knows whether its raw input is a full four-letter code; only the scheme holds it.
     bool wubi_code_is_complete() const
     {
-        return wubi_scheme_ != nullptr && wubi_scheme_->has_complete_code();
+        return false;
     }
+
     const std::vector<WordItem> &get_candidates() const;
     // 只判断还能不能展开首字母候选，不查库也不改候选；候选窗据此决定满页末页的下一页箭头。
     bool can_expand_initial_candidates() const;
@@ -161,5 +161,4 @@ class ImeSession
     std::string rescoring_context_;
     metasequoia::WubiInputOptions wubi_options_;
     // Resolved when the scheme changes rather than on every keystroke.
-    WubiScheme *wubi_scheme_ = nullptr;
 };

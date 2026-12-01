@@ -10,13 +10,13 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
-#include <cstdio>
 
 namespace
 {
@@ -154,13 +154,6 @@ void test_placement()
     require(first_quick_phrase(partial->candidates()) == partial->candidates().size(),
             "Quick phrases matched a code prefix instead of the exact code.");
 
-    metasequoia::InputSession wubi(SchemeType::Wubi);
-    wubi.enable_fixed_positions();
-    (void)wubi.handle_character('n');
-    (void)wubi.handle_character('i');
-    require(first_quick_phrase(wubi.candidates()) == wubi.candidates().size(),
-            "Quick phrases were mixed into a wubi composition.");
-
     // 混排关掉只影响候选，Shift+K 仍可用。
     metasequoia::InputSession disabled(SchemeType::Quanpin);
     disabled.enable_fixed_positions();
@@ -191,14 +184,6 @@ void test_placement()
             "Disabling Shift+K also removed quick phrases from the candidate list.");
 
     // 双拼辅助码把 dia 读成 di + 辅助码 a，整串仍是用户编码，短语照样出现。
-    metasequoia::InputSession shuangpin(SchemeType::Shuangpin);
-    shuangpin.enable_fixed_positions();
-    shuangpin.set_shuangpin_helpcode_enabled(true);
-    type(shuangpin, "dia");
-    require(shuangpin.has_active_helpcode(), "The shuangpin fixture did not read dia as di plus a helpcode.");
-    require(!shuangpin.candidates().empty() && shuangpin.candidates().front().word == "的的" &&
-                shuangpin.candidates().front().source == CandidateSource::QuickPhrase,
-            "An odd-length shuangpin code read as a helpcode hid its quick phrase.");
 }
 
 void test_learning(const std::filesystem::path &directory)

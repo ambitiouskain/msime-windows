@@ -1,11 +1,11 @@
-#include "fuzzy_pinyin.h"
 #include "quanpin_dictionary.h"
 #include "../user_dictionary/user_dictionary_journal.h"
+#include "fuzzy_pinyin.h"
 
 #include "../common/helpcode_utils.h"
+#include "../shuangpin/shuangpin_utils.h"
 #include "quanpin_query.h"
 #include "quanpin_utils.h"
-#include "../shuangpin/shuangpin_utils.h"
 #include <algorithm>
 #include <climits>
 #include <cstring>
@@ -406,7 +406,6 @@ QuanpinDictionary::QuanpinDictionary(std::string db_path, metasequoia::RuntimePa
       decoder_(paths_.resource(metasequoia::assets::pinyin_model),
                paths_.user(metasequoia::assets::pinyin_user_dictionary)),
       language_model_(&ngram::shared_language_model(paths_.resource(metasequoia::assets::language_model))),
-      neural_keyboard_model_(metasequoia::path_to_utf8(paths_.resource(metasequoia::assets::neural_model_keyboard))),
       db_path_(db_path.empty() ? metasequoia::path_to_utf8(paths_.dictionary(metasequoia::assets::main_dictionary))
                                : std::move(db_path))
 {
@@ -962,16 +961,7 @@ std::vector<WordItem> QuanpinDictionary::query_series(const std::string &raw_inp
         // 词格给 Trigram 候选和神经模型共用：只开神经时仍在内部解出 n-best 供它重排，
         // 但不把词格自己的首选显示出来。神经模型不自己造句，只在这批路径中选一句。
         std::vector<quanpin::SourcedLatticeReranker> neural_rerankers;
-        if (sentence_association_.neural_keyboard && neural_keyboard_model_.get() != nullptr)
-        {
-            neural_rerankers.push_back({quanpin::make_neural_reranker(neural_keyboard_model_.get(), rescoring_context_),
-                                        CandidateSource::NeuralKeyboard});
-        }
-        if (sentence_association_.neural_desktop && neural_desktop_model_.get() != nullptr)
-        {
-            neural_rerankers.push_back({quanpin::make_neural_reranker(neural_desktop_model_.get(), rescoring_context_),
-                                        CandidateSource::NeuralDesktop});
-        }
+
         // 万象语法模型不再单独重排：加成分只在词格解码期注入一次，〔万象〕行即解码最优路径
         // （见 WordLatticeOptions::include_collocation_best）。
         quanpin::WordLatticeOptions lattice_options;
@@ -980,7 +970,7 @@ std::vector<WordItem> QuanpinDictionary::query_series(const std::string &raw_inp
         // 神经模型和去重补位都需要完整候选池；否则只解最优的一条。
         const bool needs_alternatives = !neural_rerankers.empty() || (sentence_association_.word_lattice &&
                                                                       sentence_association_.show_next_on_duplicate);
-        lattice_options.nbest = needs_alternatives ? static_cast<int>(neural::RerankOptions{}.max_paths) : 1;
+        lattice_options.nbest = needs_alternatives ? 16 : 1;
         lattice_options.include_lattice_best = sentence_association_.word_lattice;
         lattice_options.include_collocation_best = sentence_association_.collocation_rerank && has_collocation;
         lattice_options.show_next_on_duplicate = sentence_association_.show_next_on_duplicate;
@@ -1949,7 +1939,6 @@ void QuanpinDictionary::set_sentence_association(const SentenceAssociationOption
             : gram::shared_gram_db(metasequoia::path_from_utf8(sentence_association_.collocation_model.c_str()));
     // 高精度档模型的路径同样随选项下发（模型按需下载，不在资源目录）。重建句柄只是丢掉
     // 已解析的指针，模型本身由 shared_sentence_model 按路径持有，重排线程手里的指针不失效。
-    neural_desktop_model_ = neural::LazySentenceModel(sentence_association_.neural_desktop_model);
     // 开关变了，之前缓存的候选列表按旧开关算出，必须清掉，否则打开/关闭后要到缓存过期
     // 才见效。整句候选都进这几个缓存，见 query_series / query_single_path。
     reset_cache();
@@ -1957,21 +1946,7 @@ void QuanpinDictionary::set_sentence_association(const SentenceAssociationOption
 
 void QuanpinDictionary::set_rescoring_context(const std::string &context)
 {
-    if (rescoring_context_ == context)
-    {
-        return;
-    }
-    rescoring_context_ = context;
-    // 上文变了，缓存里的顺序是按旧上文重排出来的，同 set_sentence_association。
-    // 上文只经神经重排进入候选；没有生效的神经模型时缓存与上文无关，不清。
-    // 每次上屏都会换上文，无条件清会让下一个词的前几键都变成冷查询。之后
-    // 打开神经重排会经 set_sentence_association 清缓存，不会沿用旧结果。
-    const bool rescoring_active = (sentence_association_.neural_keyboard && neural_keyboard_model_.get() != nullptr) ||
-                                  (sentence_association_.neural_desktop && neural_desktop_model_.get() != nullptr);
-    if (rescoring_active)
-    {
-        reset_sentence_cache();
-    }
+    (void)context;
 }
 
 void QuanpinDictionary::reset_cache_if_database_changed()

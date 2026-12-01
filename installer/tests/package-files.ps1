@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('msime-package-' + [Guid]::NewGuid())
 function Write-Fixture([string]$Relative, [string]$Text = 'fixture') {
@@ -15,6 +15,10 @@ try {
     foreach ($file in @(
         'server/build-release/bin/Release/MetasequoiaImeServer.exe',
         'server/build-release/bin/Release/MetasequoiaImeServer.pdb',
+        'server/build-release/bin/Release/MetasequoiaImeSettings.exe',
+        'server/build-release/bin/Release/MetasequoiaImeSettings.pdb',
+        'server/build-release/bin/Release/MetasequoiaImeWatchdog.exe',
+        'server/build-release/bin/Release/MetasequoiaImeWatchdog.pdb',
         'server/build-release/bin/Release/MetasequoiaImeDictionaryReplay.exe',
         'server/build-release/bin/Release/MetasequoiaImeDictionaryReplay.pdb',
         'server/build-release/bin/Release/MetasequoiaImeServerTests.exe',
@@ -52,19 +56,46 @@ try {
     Write-Fixture 'skins/unverified/skin.toml' "schema_version = 1`nid = `"unverified`"`n[license]`nassets = `"UNVERIFIED-DEMO-ONLY`"`n"
     Write-Fixture 'server/assets/tables/pinyin.txt' 'xing'
     Write-Fixture 'MetasequoiaImeDict/out/dictionary-manifest.json' '{"manifest_version":1}'
+    Write-Fixture 'prerequisites/vc_redist.x64.exe' 'prerequisite fixture'
+    $runtimeSource = Join-Path $fixture 'prerequisites/vc_redist.x64.exe'
+    $runtimeHash = (Get-FileHash $runtimeSource -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Fixture 'prerequisites/lock.json' "{`"schema_version`":1,`"file`":`"vc_redist.x64.exe`",`"sha256`":`"$runtimeHash`"}"
     $english = Join-Path $fixture 'MetasequoiaImeDict/out/english.db'
     python -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('CREATE TABLE english_words(word TEXT,display TEXT,weight INTEGER,PRIMARY KEY(word,display))')" $english
     if ($LASTEXITCODE -ne 0) { throw 'Failed to create packaging fixture' }
+    $localized = Join-Path $fixture 'localization/english.db'
+    New-Item -ItemType Directory -Force (Split-Path $localized) | Out-Null
+    python -c @"
+import hashlib, json, sqlite3, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+db = sqlite3.connect(path)
+db.executescript('CREATE TABLE english_words(word TEXT,display TEXT,weight INTEGER,PRIMARY KEY(word,display)); CREATE TABLE zh_en_glosses(chinese TEXT PRIMARY KEY,english_gloss TEXT NOT NULL);')
+db.execute('INSERT INTO zh_en_glosses VALUES(?,?)', ('fixture', 'Japanese glossary'))
+db.commit()
+db.close()
+lock = {'schema_version': 1, 'file': 'english.db', 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(), 'zh_en_glosses_rows': 1}
+path.with_name('lock.json').write_text(json.dumps(lock), encoding='utf-8')
+"@ $localized
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to create localized glossary fixture' }
     & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture -TargetVersion '2026.9.1' -IncludeSymbols
+    $stagedGlossary = Join-Path $installer 'app_data/english.db'
+    if ((Get-FileHash $localized).Hash -ne (Get-FileHash $stagedGlossary).Hash) {
+        throw 'Full package did not preserve the localized Chinese-to-Japanese glossary'
+    }
+    $stagedRuntime = Join-Path $installer 'prerequisites/vc_redist.x64.exe'
+    if (-not (Test-Path -LiteralPath $stagedRuntime) -or (Get-FileHash $stagedRuntime).Hash -ne $runtimeHash) {
+        throw 'Full package is missing the exact offline VC++ runtime'
+    }
     foreach ($file in @('app_data/assets/settings/arrow.svg', 'app_data/assets/settings/sidebar/about.svg',
                          'app_data/dictionary-manifest.json',
                          'app_data/sc.lm', 'app_data/libime-lm-NOTICE.md', 'app_data/dict_pinyin.dat',
-                         'app_data/sentence-model.safetensors', 'app_data/chinese-ime-lm-NOTICE.md',
+                         
                          'tsf_dll/32/MetasequoiaImeTsf.dll', 'tsf_dll/32/MetasequoiaImeTsf.pdb',
                          'tsf_dll/64/MetasequoiaImeTsf.dll', 'tsf_dll/64/MetasequoiaImeTsf.pdb',
                          'server_exe/MetasequoiaImeServer.pdb',
                          'server_exe/MetasequoiaImeDictionaryReplay.pdb',
-                         'app_data/helpcodes/helpcode.txt', 'app_data/radical/decomposition.txt',
+                         'app_data/helpcodes/helpcode.txt',
                          'default_skins/fluent/skin.toml',
                          'THIRD_PARTY_NOTICES.txt', 'LICENSE.txt', 'MetasequoiaImeTip.ico')) {
         if (-not (Test-Path (Join-Path $installer $file))) { throw "Missing packaged file: $file" }
@@ -194,19 +225,32 @@ try {
     try { & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture } catch { $rejected = $_.Exception.Message -match 'dict_pinyin\.dat' }
     if (-not $rejected) { throw 'Missing pinyin decoder model was accepted' }
     [IO.File]::WriteAllText($pinyinModelFixture, 'fixture')
-    # 随包的神经整句速度档模型同理：缺文件时 shared_sentence_model 返回 nullptr，设置页开关能开但不出候选。
-    $neuralModelFixture = Join-Path $fixture 'neural-model/sentence-model.safetensors'
-    Remove-Item $neuralModelFixture -Force
+    [IO.File]::AppendAllText($runtimeSource, 'tampered')
     $rejected = $false
-    try { & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture } catch { $rejected = $_.Exception.Message -match 'safetensors' }
-    if (-not $rejected) { throw 'Missing neural sentence model was accepted' }
-    [IO.File]::WriteAllText($neuralModelFixture, 'fixture')
+    try { & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture } catch { $rejected = $_.Exception.Message -match 'VC\+\+ runtime' }
+    if (-not $rejected) { throw 'A VC++ runtime that does not match the prerequisite lock was accepted' }
+    if ((Get-FileHash $stagedRuntime).Hash -ne $runtimeHash) { throw 'Invalid runtime damaged previous staging' }
+    [IO.File]::WriteAllText($runtimeSource, 'prerequisite fixture')
+    $localizedBackup = $localized + '.hold'
+    Copy-Item -LiteralPath $localized -Destination $localizedBackup
+    $beforeGlossary = (Get-FileHash $stagedGlossary).Hash
+    [IO.File]::AppendAllText($localized, 'tampered')
+    $rejected = $false
+    try { & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture } catch { $rejected = $_.Exception.Message -match '本地中日词库' }
+    if (-not $rejected) { throw 'A glossary that does not match the localized lock was accepted' }
+    if ((Get-FileHash $stagedGlossary).Hash -ne $beforeGlossary) { throw 'Invalid localized glossary damaged previous staging' }
+    Remove-Item -LiteralPath $localized -Force
+    $rejected = $false
+    try { & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture } catch { $rejected = $_.Exception.Message -match '本地中日词库' }
+    if (-not $rejected) { throw 'Missing localized glossary silently fell back to the official English dictionary' }
+    Move-Item -LiteralPath $localizedBackup -Destination $localized
     Remove-Item (Join-Path $fixture 'server/assets/settings') -Recurse -Force
     $rejected = $false
     try { & (Join-Path $installer 'Prepare-PackageFiles.ps1') -RepoRoot $fixture -TsfDirectory windows -ServerDirectory server -NoticesDirectory . } catch { $rejected = $_.Exception.Message -match '设置窗口图片资源' }
     if (-not $rejected) { throw 'Missing settings assets were accepted' }
     if ([IO.File]::ReadAllText($database) -ne 'preserved user data') { throw 'Rejected package damaged previous staging' }
     Write-Host 'Full/light package contracts, provenance, exclusions and failure staging passed'
+    $global:LASTEXITCODE = 0
 } finally {
     if (Test-Path $fixture) { Remove-Item $fixture -Recurse -Force }
 }

@@ -344,21 +344,13 @@ bool SetConfiguredCandidateAiBadgeStyle(const std::string &style)
 
 const std::string &GetConfiguredSettingsWindowLinger()
 {
-    return g_settings_window_linger;
+    static const std::string off = "off";
+    return off;
 }
 
 bool SetConfiguredSettingsWindowLinger(const std::string &linger)
 {
-    if (!IsValidSettingsWindowLinger(linger))
-    {
-        return false;
-    }
-    if (!WriteConfiguredValue("appearance", "settings_window_linger", EscapeTomlBasicString(linger)))
-    {
-        return false;
-    }
-    g_settings_window_linger = linger;
-    return true;
+    return linger == "off";
 }
 
 bool GetConfiguredSettingsLaunchAnimation()

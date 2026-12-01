@@ -3,8 +3,10 @@
 #include "msimeui/Fonts.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <d2d1_3.h>
+#include <dxgi1_3.h>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -158,11 +160,14 @@ RectF IntersectRect(const RectF &lhs, const RectF &rhs)
     return {left, top, (std::max)(right - left, 0.0f), (std::max)(bottom - top, 0.0f)};
 }
 
+std::atomic<bool> g_softwareRendering{false};
+
 Microsoft::WRL::ComPtr<ID3D11Device> CreateD3DDevice()
 {
     const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     Microsoft::WRL::ComPtr<ID3D11Device> device;
-    if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION,
+    if (g_softwareRendering.load(std::memory_order_relaxed) ||
+        FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION,
                                  device.GetAddressOf(), nullptr, nullptr)))
     {
         device.Reset();
@@ -218,6 +223,11 @@ DeviceResources::~DeviceResources()
     // WinRT visuals before the Direct3D device they draw with.
     drawContext_.Reset();
     surface_.reset();
+}
+
+void DeviceResources::SetSoftwareRendering(bool enabled)
+{
+    g_softwareRendering.store(enabled, std::memory_order_relaxed);
 }
 
 void DeviceResources::PrewarmComposition()
@@ -1116,6 +1126,24 @@ HRESULT DeviceResources::Present()
         dcompDevice_->Commit();
     }
     return hr;
+}
+
+void DeviceResources::TrimMemory()
+{
+    if (d2dDevice_)
+    {
+        d2dDevice_->ClearResources(0);
+    }
+    Microsoft::WRL::ComPtr<IDXGIDevice3> trimmable;
+    if (dxgiDevice_ && SUCCEEDED(dxgiDevice_.As(&trimmable)))
+    {
+        // Trim expects no state bound to the immediate context; Direct2D rebinds its own on
+        // the next BeginDraw.
+        Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+        d3dDevice_->GetImmediateContext(context.GetAddressOf());
+        context->ClearState();
+        trimmable->Trim();
+    }
 }
 
 ID2D1RenderTarget *DeviceResources::GetRenderTarget() const

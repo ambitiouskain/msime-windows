@@ -1,4 +1,4 @@
-[Setup]
+﻿[Setup]
 AppId=MsimeCloudChoiceProbe
 AppName=MsimeCloudChoiceProbe
 AppVersion=1
@@ -15,8 +15,6 @@ Source: "..\default_config\config.default.toml"; DestDir: "{param:TARGET}"; Dest
 
 [Code]
 var
-  NetworkPage: TInputOptionWizardPage;
-  CloudCandidatesIndex: Integer;
   UserConfigExistedBeforeInstall: Boolean;
 
 function GetDataDir(Param: String): String;
@@ -35,13 +33,6 @@ begin
 end;
 
 #include "../cloud_choice.iss"
-
-procedure InitializeWizard;
-begin
-  NetworkPage := CreateInputOptionPage(wpWelcome, 'Network', 'Network', 'Network', False, False);
-  CloudCandidatesIndex := NetworkPage.Add('Cloud candidates');
-  NetworkPage.Values[CloudCandidatesIndex] := ExpandConstant('{param:CLOUD|1}') <> '0';
-end;
 
 { 与 msime_setup.iss 的 PrepareToInstall / MigrateUserDataDir 同序：先记下配置是否已存在，
   再查冲突，然后用同样的 robocopy /MOVE 搬 config.toml，失败时用同一个函数判断要不要中止。}
@@ -66,8 +57,3 @@ begin
     Result := ConfigMigrationFailure(OldDir, NewDir);
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-    ApplyNetworkChoiceToUserConfig;
-end;

@@ -1,32 +1,31 @@
 #include "Ipc.h"
-#include <debugapi.h>
-#include <handleapi.h>
-#include <minwindef.h>
-#include <atomic>
-#include <winbase.h>
-#include <winnt.h>
-#include <AclAPI.h>
-#include <Sddl.h>
-#include <algorithm>
-#include <chrono>
-#include <condition_variable>
-#include <iterator>
-#include <memory>
-#include <mutex>
-#include <unordered_map>
-#include <utility>
-#include <vector>
-#include "ipc.h"
+#include "config/ime_config.h"
 #include "engine/contracts/ipc_negotiation.h"
+#include "fmt/xchar.h"
+#include "ipc.h"
 #include "ipc/active_client_state.h"
 #include "ipc/event_listener.h"
 #include "ipc/outbound_session_state.h"
 #include "ipc/pipe_write_policy.h"
 #include "ipc/terminal_deactivation_policy.h"
-#include "statistics/stats_pipe.h"
 #include "utils/common_utils.h"
-#include "config/ime_config.h"
-#include "fmt/xchar.h"
+#include <AclAPI.h>
+#include <Sddl.h>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <debugapi.h>
+#include <handleapi.h>
+#include <iterator>
+#include <memory>
+#include <minwindef.h>
+#include <mutex>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+#include <winbase.h>
+#include <winnt.h>
 
 // IPC logging is compiled out. The macros still have to *mention* their arguments, otherwise every
 // parameter of the log helpers below is unreferenced (C4100). sizeof keeps the arguments in an
@@ -437,19 +436,6 @@ HANDLE CreateTsfDiagnosticNamedPipeInstance()
                                    static_cast<DWORD>(FANY_IME_TSF_DIAGNOSTIC_MAX_FRAME_BYTES));
 }
 
-HANDLE CreateStatsNamedPipeInstance()
-{
-    // The name carries the session id, so fast user switching and RDP sessions
-    // get separate listeners instead of racing for one machine-global name.
-    const std::wstring pipe_name = MsimeStats::BuildStatsPipeName(MsimeStats::CurrentStatsSessionId());
-    return CreateNamedPipeInstance(pipe_name.c_str(), 128, static_cast<DWORD>(FANY_IME_STATS_MAX_FRAME_BYTES));
-}
-
-HANDLE CreateVoiceControlNamedPipeInstance()
-{
-    return CreateNamedPipeInstance(FANY_IME_VOICE_CONTROL_NAMED_PIPE, 512, 512);
-}
-
 HANDLE CreateToTsfNamedPipeInstance()
 {
     return CreateNamedPipeInstance(
@@ -484,7 +470,6 @@ int InitNamedPipe()
     // Short-lived, batch-only TSF diagnostic transport. It is independent of
     // Aux so logging can never delay lifecycle or settings notifications.
     hTsfDiagnosticPipe = CreateTsfDiagnosticNamedPipeInstance();
-    hVoiceControlPipe = CreateVoiceControlNamedPipeInstance();
 
     // Namedpipe for passing data from this process to TSF process
     hToTsfPipe = CreateToTsfNamedPipeInstance();
@@ -643,11 +628,7 @@ int CloseNamedPipe()
         CloseHandle(hPipe);
         hPipe = INVALID_HANDLE_VALUE;
     }
-    if (hVoiceControlPipe != INVALID_HANDLE_VALUE)
-    {
-        CloseHandle(hVoiceControlPipe);
-        hVoiceControlPipe = INVALID_HANDLE_VALUE;
-    }
+
     return 0;
 }
 
@@ -1688,37 +1669,6 @@ bool SendToTsfWorkerThreadClientViaNamedpipe(uint64_t client_id, uint64_t activa
                                              const std::wstring &pipeData)
 {
     return SendWorkerPacket(client_id, activation_epoch, true, msg_type, pipeData);
-}
-
-bool SendVoiceCompositionToTsfWorker(uint64_t client_id, uint64_t activation_epoch, UINT msg_type,
-                                     const std::wstring &text)
-{
-    static std::atomic<unsigned int> generation{1};
-    unsigned int next = generation.fetch_add(1, std::memory_order_relaxed);
-    if (next == 0 || next > 0xFFFFu)
-    {
-        generation.store(1, std::memory_order_relaxed);
-        next = 1;
-    }
-    const std::vector<std::wstring> payloads =
-        FanyImeVoiceCompositionPipe::EncodeSnapshot(text, static_cast<wchar_t>(next));
-    if (payloads.empty())
-    {
-        return false;
-    }
-    std::vector<FanyImeNamedpipeDataToTsfWorkerThread> packets;
-    packets.reserve(payloads.size());
-    for (const std::wstring &payload : payloads)
-    {
-        FanyImeNamedpipeDataToTsfWorkerThread packet = {};
-        packet.msg_type = msg_type;
-        if (!CopyPipeText(packet.data, payload))
-        {
-            return false;
-        }
-        packets.push_back(packet);
-    }
-    return SendWorkerPackets(client_id, activation_epoch, true, packets);
 }
 
 void SendToTsfViaNamedpipe(UINT msg_type, const std::wstring &pipeData)

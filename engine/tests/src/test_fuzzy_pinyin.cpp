@@ -1,11 +1,11 @@
-#include <metasequoia/session.h>
 #include "quanpin/fuzzy_pinyin.h"
 #include "quanpin/quanpin_dictionary.h"
-#include <sqlite3.h>
 #include <chrono>
 #include <filesystem>
-#include <iostream>
 #include <fstream>
+#include <iostream>
+#include <metasequoia/session.h>
+#include <sqlite3.h>
 #include <stdexcept>
 
 using namespace metasequoia;
@@ -216,19 +216,8 @@ int main()
         type(session, "zhong");
         require(session.select(index(session, "宗")).commit == "宗" && session.snapshot().preedit.empty(),
                 "reverse selection left input behind");
-        options.scheme = SchemeType::Shuangpin;
-        Session doublePinyin(options);
-        type(doublePinyin, "zsgo");
-        require(doublePinyin.select(index(doublePinyin, "中")).commit == "中" &&
-                    doublePinyin.snapshot().editing_text == "go",
-                "shuangpin fuzzy consumption");
-        require(doublePinyin.finish().commit == "国", "shuangpin suffix failed");
-        options.helpcode = true;
-        Session helped(options);
-        type(helped, "zsaB");
-        require(helped.select(index(helped, "中")).commit == "中" && helped.snapshot().preedit.empty(),
-                "shuangpin helpcode fuzzy selection");
         options.scheme = SchemeType::Quanpin;
+        options.helpcode = true;
         Session helpedFull(options);
         type(helpedFull, "zongAB");
         require(helpedFull.select(index(helpedFull, "中")).commit == "中" && helpedFull.snapshot().preedit.empty(),

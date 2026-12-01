@@ -1,9 +1,7 @@
 #pragma once
 
-#include "pinyin_candidate_provider.h"
-#include "wubi_candidate_provider.h"
-#include "japanese_candidate_provider.h"
 #include "../core/scheme_type.h"
+#include "pinyin_candidate_provider.h"
 #include <string>
 
 class ProviderRegistry
@@ -41,6 +39,4 @@ class ProviderRegistry
 
   private:
     PinyinCandidateProvider pinyin_provider_;
-    WubiCandidateProvider wubi_provider_;
-    JapaneseCandidateProvider japanese_provider_;
 };

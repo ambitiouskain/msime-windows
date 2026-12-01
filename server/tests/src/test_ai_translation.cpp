@@ -35,12 +35,12 @@ TEST_CASE(AiTranslationValidatesConfig)
 TEST_CASE(AiTranslationBuildsConfigFromTranslationSnapshot)
 {
     TranslationConfig snapshot;
-    snapshot.ai = {"deepseek", "  https://api.deepseek.com/chat/completions ", " sk-test ", " deepseek-chat "};
+    snapshot.selfhost = {"  https://example.test/v1/chat/completions ", " sk-test ", " local-model "};
     const auto config = AiTranslation::FromConfiguredTranslation(snapshot);
-    REQUIRE_EQ(config.provider, std::string("deepseek"));
-    REQUIRE_EQ(config.endpoint, std::string("https://api.deepseek.com/chat/completions"));
+    REQUIRE_EQ(config.provider, std::string("selfhost"));
+    REQUIRE_EQ(config.endpoint, std::string("https://example.test/v1/chat/completions"));
     REQUIRE_EQ(config.token, std::string("sk-test"));
-    REQUIRE_EQ(config.model, std::string("deepseek-chat"));
+    REQUIRE_EQ(config.model, std::string("local-model"));
     REQUIRE(AiTranslation::IsUsableConfig(config));
 }
 

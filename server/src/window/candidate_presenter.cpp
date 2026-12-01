@@ -112,6 +112,10 @@ float StickyCardExtent(float kept, float natural)
 
 // 候选窗 HWND 上的动图帧定时器。宿主自己的定时器编号见 ime_windows_internal.h（2–14），这里避开它们。
 constexpr UINT_PTR kCandidateAnimationTimerId = 0x0A11;
+// Rendering caches are released once the window has stayed hidden this long; a burst of
+// typing keeps them, so only the first frame after a pause rebuilds glyphs and effects.
+constexpr UINT_PTR kCandidateIdleTrimTimerId = 0x0A12;
+constexpr UINT kCandidateIdleTrimDelayMs = 5000;
 
 // 系统「显示动画」关闭（设置 → 辅助功能 → 视觉效果 → 动画效果）时只显示动图首帧，与浏览器的
 // prefers-reduced-motion 同一个开关。读不到时按开启处理。
@@ -1112,6 +1116,7 @@ void CandidatePresenter::Hide()
     // behind to show.
     PresentEmptyFrame();
     SetCandidateHostCloaked(true);
+    SetTimer(hwnd_, kCandidateIdleTrimTimerId, kCandidateIdleTrimDelayMs, nullptr);
     lastHostWidthPx_ = 0;
     lastHostHeightPx_ = 0;
     stickyCardKey_.clear();
@@ -1302,6 +1307,15 @@ bool CandidatePresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lPara
     case WM_ERASEBKGND:
         return true;
     case WM_TIMER:
+        if (wParam == kCandidateIdleTrimTimerId)
+        {
+            KillTimer(hwnd_, kCandidateIdleTrimTimerId);
+            if (!::is_global_wnd_cand_shown)
+            {
+                impl_->resources.TrimMemory();
+            }
+            return true;
+        }
         if (wParam != kCandidateAnimationTimerId)
         {
             return false;

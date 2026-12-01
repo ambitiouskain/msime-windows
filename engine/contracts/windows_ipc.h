@@ -164,6 +164,12 @@ constexpr std::uint32_t SensitiveField = 0x02000000u;
 // and a caret move with CompositionRestored carrying the caret. The DLL only sets it after the Server turned the
 // feature on and CompositionRestore was negotiated; the Server strips it before any key-modifier policy runs.
 constexpr std::uint32_t HorizontalArrowSelection = 0x01000000u;
+// KeyEvent only: the host terminated the DLL's composition when another process took the foreground,
+// the DLL removed the unconverted spelling and starts this key's composition from it again. pinyin_string
+// carries that spelling (KeyEvent packets carry the client's spelling before the key whenever the caret
+// is at its end); a Server with an empty session rebuilds it before applying the key. Old Servers ignore
+// both. The Server strips the flag before any key-modifier policy runs.
+constexpr std::uint32_t CompositionResume = 0x00800000u;
 
 constexpr std::uint32_t EncodeImeSwitchCapsLockSnapshot(bool enabled)
 {

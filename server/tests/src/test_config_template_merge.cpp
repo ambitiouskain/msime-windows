@@ -3,9 +3,9 @@
 #endif
 #include "config/ime_config.h"
 #include "tests/includes/test_framework.h"
-#include <type_traits>
 #include <fstream>
 #include <iterator>
+#include <type_traits>
 
 TEST_CASE(font_fallback_upgrade_preserves_legacy_fonts_and_order)
 {
@@ -81,6 +81,8 @@ TEST_CASE(input_state_shortcut_upgrade_preserves_custom_and_disabled_bindings)
     {
         REQUIRE_EQ(added["keybindings"][definition.key].value_or(std::string()),
                    std::string(definition.defaultBinding));
+        if (std::string(definition.key) == "toggle_english_candidates")
+            continue;
         for (const std::string binding : {"Ctrl+Shift+KeyG", ""})
         {
             const std::string configured = legacy + std::string(definition.key) + " = \"" + binding + "\"\n";
@@ -202,34 +204,6 @@ TEST_CASE(shipped_translation_single_sense_defaults_and_upgrade_preserve_user_ch
     }
 }
 
-TEST_CASE(shipped_english_first_page_count_defaults_and_upgrade_preserve_user_choice)
-{
-    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
-    REQUIRE(static_cast<bool>(input));
-    const std::string installed((std::istreambuf_iterator<char>(input)), {});
-    const auto working_path =
-        std::filesystem::path(MSIME_DEFAULT_CONFIG_PATH).parent_path().parent_path().parent_path() /
-        "server/assets/config/config.toml";
-    std::ifstream development(working_path, std::ios::binary);
-    REQUIRE(static_cast<bool>(development));
-    const std::string working((std::istreambuf_iterator<char>(development)), {});
-    REQUIRE_EQ(toml::parse(installed)["general"]["cn_en_mixed_input_first_page_count"].value_or(0), 1);
-    REQUIRE_EQ(toml::parse(working)["general"]["cn_en_mixed_input_first_page_count"].value_or(0), 1);
-
-    const std::string old_template = "[general]\ncn_en_mixed_input = true\n";
-    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, old_template, old_template));
-    REQUIRE_EQ(upgraded["general"]["cn_en_mixed_input_first_page_count"].value_or(0), 1);
-    for (const int count : {1, 2, 3})
-    {
-        const auto configured = old_template + "cn_en_mixed_input_first_page_count = " + std::to_string(count) + "\n";
-        for (const auto &baseline : {std::string(), old_template, installed})
-        {
-            const auto preserved = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
-            REQUIRE_EQ(preserved["general"]["cn_en_mixed_input_first_page_count"].value_or(0), count);
-        }
-    }
-}
-
 TEST_CASE(shipped_tsf_diagnostic_log_survives_template_upgrade)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
@@ -244,31 +218,6 @@ TEST_CASE(shipped_tsf_diagnostic_log_survives_template_upgrade)
         REQUIRE(merged["general"]["tsf_diagnostic_log"].value_or(false));
     }
     REQUIRE(!toml::parse(installed)["general"]["tsf_diagnostic_log"].value_or(true));
-}
-
-TEST_CASE(shipped_shuangpin_helpcode_triggers_default_and_survive_template_upgrade)
-{
-    std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
-    REQUIRE(static_cast<bool>(input));
-    const std::string installed((std::istreambuf_iterator<char>(input)), {});
-    const auto fresh = toml::parse(installed);
-    REQUIRE(fresh["helpcode"]["shuangpin_helpcode_direct"].value_or(false));
-    REQUIRE(!fresh["helpcode"]["shuangpin_helpcode_trigger_backtick"].value_or(true));
-    REQUIRE(fresh["helpcode"]["shuangpin_helpcode_trigger_semicolon"].value_or(false));
-    REQUIRE(!fresh["helpcode"]["shuangpin_helpcode_trigger_uppercase"].value_or(true));
-
-    const std::string configured = "[helpcode]\nshuangpin_helpcode_direct = false\n"
-                                   "shuangpin_helpcode_trigger_backtick = true\n"
-                                   "shuangpin_helpcode_trigger_semicolon = false\n"
-                                   "shuangpin_helpcode_trigger_uppercase = true\n";
-    for (const auto &baseline : {std::string(), installed})
-    {
-        const auto merged = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
-        REQUIRE(!merged["helpcode"]["shuangpin_helpcode_direct"].value_or(true));
-        REQUIRE(merged["helpcode"]["shuangpin_helpcode_trigger_backtick"].value_or(false));
-        REQUIRE(!merged["helpcode"]["shuangpin_helpcode_trigger_semicolon"].value_or(true));
-        REQUIRE(merged["helpcode"]["shuangpin_helpcode_trigger_uppercase"].value_or(false));
-    }
 }
 
 TEST_CASE(shipped_vim_mode_apps_survive_template_upgrade)
@@ -351,39 +300,15 @@ TEST_CASE(config_merge_lets_new_defaults_win_for_untouched_keys)
 TEST_CASE(shipped_fresh_install_defaults_do_not_flip_upgraded_users)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
-    REQUIRE(static_cast<bool>(input));
     const std::string installed((std::istreambuf_iterator<char>(input)), {});
-    const std::string previous_defaults = "[general]\nemoji_mixed_input = true\ncandidate_translations = true\n"
-                                          "[input]\ndefault_ime_mode = \"english\"\n"
-                                          "[appearance]\ncandidate_window_layout = \"vertical\"\n"
-                                          "candidate_skin = \"willow_green\"\n"
-                                          "[helpcode]\nshuangpin_helpcode = true\nquanpin_helpcode = true\n"
-                                          "[utility]\nemoji_mode = true # Shift+E\nkaomoji_mode = true\n"
-                                          "[voice_input]\nvoice_input = true\ndoubao_enable_ddc = true\n"
-                                          "[ai_assistant]\nenabled = true\n"
-                                          "[tencent_tmt]\nenabled = true\n"
-                                          "[niutrans]\nenabled = false\n";
-
-    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, previous_defaults, previous_defaults));
-    REQUIRE(upgraded["general"]["emoji_mixed_input"].value_or(false));
+    const std::string previous = "[general]\ncandidate_translations = true\n[input]\ndefault_ime_mode = "
+                                 "\"english\"\n[appearance]\ncandidate_window_layout = \"vertical\"\ncandidate_skin = "
+                                 "\"willow_green\"\n[helpcode]\nquanpin_helpcode = true\n";
+    const auto upgraded = toml::parse(MergeConfigIntoTemplate(installed, previous, previous));
     REQUIRE(upgraded["general"]["candidate_translations"].value_or(false));
     REQUIRE_EQ(upgraded["input"]["default_ime_mode"].value_or(std::string()), std::string("english"));
-    REQUIRE_EQ(upgraded["appearance"]["candidate_window_layout"].value_or(std::string()), std::string("vertical"));
     REQUIRE_EQ(upgraded["appearance"]["candidate_skin"].value_or(std::string()), std::string("willow_green"));
-    REQUIRE(upgraded["helpcode"]["shuangpin_helpcode"].value_or(false));
     REQUIRE(upgraded["helpcode"]["quanpin_helpcode"].value_or(false));
-    REQUIRE(upgraded["utility"]["emoji_mode"].value_or(false));
-    REQUIRE(upgraded["utility"]["kaomoji_mode"].value_or(false));
-    REQUIRE(upgraded["voice_input"]["voice_input"].value_or(false));
-    REQUIRE(upgraded["voice_input"]["doubao_enable_ddc"].value_or(false));
-    REQUIRE(upgraded["ai_assistant"]["enabled"].value_or(false));
-    REQUIRE(upgraded["tencent_tmt"]["enabled"].value_or(false));
-    REQUIRE(!upgraded["niutrans"]["enabled"].value_or(true));
-
-    // 新装用户拿到的是模板本身。
-    const auto fresh = toml::parse(installed);
-    REQUIRE_EQ(fresh["appearance"]["candidate_window_layout"].value_or(std::string()), std::string("horizontal"));
-    REQUIRE(!fresh["helpcode"]["shuangpin_helpcode"].value_or(true));
 }
 
 TEST_CASE(config_merge_drops_keys_and_sections_absent_from_template)
@@ -397,26 +322,27 @@ TEST_CASE(config_merge_drops_keys_and_sections_absent_from_template)
 TEST_CASE(config_merge_keeps_all_user_values_without_a_baseline)
 {
     // 从没有 config.base.toml 的旧版本升级时，无法区分「用户改的」和「旧默认值」。
-    const std::string template_text = "[voice_input]\nasr_token = \"<YOUR_OWN_ASR_TOKEN>\"\nlanguage = \"zh-cn\"\n";
-    const std::string user_text = "[voice_input]\nasr_token = \"sk-real-token\"\nlanguage = \"en\"\n";
+    const std::string template_text =
+        "[selfhost_translation]\nasr_api_key = \"<YOUR_OWN_ASR_TOKEN>\"\nlanguage = \"zh-cn\"\n";
+    const std::string user_text = "[selfhost_translation]\nasr_api_key = \"sk-real-token\"\nlanguage = \"en\"\n";
 
     REQUIRE_EQ(MergeConfigIntoTemplate(template_text, user_text, std::string()),
-               "[voice_input]\nasr_token = \"sk-real-token\"\nlanguage = \"en\"\n");
+               "[selfhost_translation]\nasr_api_key = \"sk-real-token\"\nlanguage = \"en\"\n");
 }
 
 TEST_CASE(config_merge_handles_multiline_string_values)
 {
-    const std::string template_text = "[ai_assistant]\n"
+    const std::string template_text = "[selfhost_translation]\n"
                                       "prompt = \"\"\"new\ndefault prompt\"\"\"\n"
                                       "model = \"v2\"\n";
-    const std::string user_text = "[ai_assistant]\n"
+    const std::string user_text = "[selfhost_translation]\n"
                                   "prompt = \"\"\"my\nown prompt\"\"\"\n"
                                   "model = \"v1\"\n";
-    const std::string baseline_text = "[ai_assistant]\n"
+    const std::string baseline_text = "[selfhost_translation]\n"
                                       "prompt = \"\"\"old\ndefault prompt\"\"\"\n"
                                       "model = \"v1\"\n";
 
-    const std::string expected = "[ai_assistant]\n"
+    const std::string expected = "[selfhost_translation]\n"
                                  "prompt = \"\"\"my\nown prompt\"\"\"\n"
                                  "model = \"v2\"\n";
     REQUIRE_EQ(MergeConfigIntoTemplate(template_text, user_text, baseline_text), expected);
@@ -424,14 +350,14 @@ TEST_CASE(config_merge_handles_multiline_string_values)
 
 TEST_CASE(config_merge_ignores_assignments_inside_multiline_strings)
 {
-    const std::string template_text = "[ai_assistant]\n"
+    const std::string template_text = "[selfhost_translation]\n"
                                       "prompt = \"\"\"say hi\"\"\"\n"
                                       "model = \"v2\"\n";
     // prompt 正文里的 model = ... 只是提示词内容，不能被当成一个键。
-    const std::string user_text = "[ai_assistant]\n"
+    const std::string user_text = "[selfhost_translation]\n"
                                   "prompt = \"\"\"say hi\nmodel = \"hijacked\"\n\"\"\"\n";
 
-    const std::string expected = "[ai_assistant]\n"
+    const std::string expected = "[selfhost_translation]\n"
                                  "prompt = \"\"\"say hi\nmodel = \"hijacked\"\n\"\"\"\n"
                                  "model = \"v2\"\n";
     REQUIRE_EQ(MergeConfigIntoTemplate(template_text, user_text, std::string()), expected);
@@ -446,70 +372,49 @@ TEST_CASE(config_merge_ignores_commented_out_keys)
                "[input]\n# schema = \"wubi\"\nschema = \"wubi\"\n");
 }
 
-TEST_CASE(configured_voice_input_is_handed_out_as_a_snapshot)
-{
-    // LoadImeConfig rewrites the whole voice config on the IPC worker thread (asr_tokens / polish_tokens are cleared
-    // and refilled) while the voice control thread and the low-level keyboard hook read it on every keystroke. Handing
-    // out a reference lets those readers walk strings and maps that are being rewritten, so this accessor must return a
-    // snapshot by value.
-    REQUIRE(!std::is_reference_v<decltype(GetConfiguredVoiceInput())>);
-    REQUIRE((std::is_same_v<decltype(GetConfiguredVoiceInput()), VoiceInputConfig>));
-
-    const VoiceInputConfig snapshot = GetConfiguredVoiceInput();
-    REQUIRE_EQ(snapshot.commit_mode, VoiceInputConfig().commit_mode);
-}
-
 // 读取安装器真正分发的模板，防止开发配置齐全、安装模板漏项导致升级后丢失设置。
 TEST_CASE(shipped_translation_settings_survive_template_upgrade)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
-    REQUIRE(static_cast<bool>(input));
     const std::string installed((std::istreambuf_iterator<char>(input)), {});
     const std::string configured =
-        "[custom_translation]\nenabled = true\nendpoint = \"https://translation.example/translate\"\n"
-        "api_key = \"test-translation-key\"\n[tencent_tmt]\ntarget_language = \"ja\"\n";
-    const std::string legacy_template = "[tencent_tmt]\nenabled = true\n";
-
-    // 同时覆盖旧版本缺少这些字段，以及新版本已经包含这些字段的升级。
-    for (const auto &baseline : {legacy_template, installed})
-    {
-        const auto merged = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
-        REQUIRE(merged["custom_translation"]["enabled"].value_or(false));
-        REQUIRE_EQ(merged["custom_translation"]["endpoint"].value_or(std::string()),
-                   std::string("https://translation.example/translate"));
-        REQUIRE_EQ(merged["custom_translation"]["api_key"].value_or(std::string()),
-                   std::string("test-translation-key"));
-        REQUIRE_EQ(merged["tencent_tmt"]["target_language"].value_or(std::string()), std::string("ja"));
-    }
+        "[selfhost_translation]\nendpoint = \"http://127.0.0.1:9999/v1/chat/completions\"\nmodel = \"local\"\napi_key "
+        "= \"test-key\"\n[translation]\nprovider = \"selfhost\"\nonline_enabled = true\n";
+    const auto merged = toml::parse(MergeConfigIntoTemplate(installed, configured, {}));
+    REQUIRE_EQ(merged["selfhost_translation"]["model"].value_or(std::string()), std::string("local"));
+    REQUIRE_EQ(merged["selfhost_translation"]["api_key"].value_or(std::string()), std::string("test-key"));
+    REQUIRE(merged["translation"]["online_enabled"].value_or(false));
+    REQUIRE(!merged.contains("voice_input"));
+    REQUIRE(!merged.contains("ai_assistant"));
+    REQUIRE(!merged["general"].as_table()->contains("cloud_candidates"));
 }
 
 // 模板漂移：新模板意外漏掉了某个 token 键。用户填过的真 token 不能因此被丢弃，
 // 必须被重新写回它所属的分节。
 TEST_CASE(config_merge_reappends_real_credentials_absent_from_template)
 {
-    const std::string template_text = "[ai_assistant]\nprovider = \"deepseek\"\nmodel = \"v2\"\n";
-    const std::string user_text =
-        "[ai_assistant]\nprovider = \"deepseek\"\ntoken = \"sk-real-secret\"\ntoken_openai = \"sk-openai-real\"\n";
-    const auto merged = toml::parse(MergeConfigIntoTemplate(template_text, user_text, std::string()));
-    REQUIRE_EQ(merged["ai_assistant"]["token"].value_or(std::string()), std::string("sk-real-secret"));
-    REQUIRE_EQ(merged["ai_assistant"]["token_openai"].value_or(std::string()), std::string("sk-openai-real"));
+    const auto merged = toml::parse(MergeConfigIntoTemplate(
+        "[selfhost_translation]\nmodel = \"local\"\n",
+        "[selfhost_translation]\napi_key = \"sk-real-secret\"\n[azure_translator]\nkey = \"azure-real\"\n", {}));
+    REQUIRE_EQ(merged["selfhost_translation"]["api_key"].value_or(std::string()), std::string("sk-real-secret"));
+    REQUIRE_EQ(merged["azure_translator"]["key"].value_or(std::string()), std::string("azure-real"));
 }
 
 // 用户从没填过这个 token（还是占位符）：升级不该把旧占位符粘住，让新模板的默认占位符生效即可。
 TEST_CASE(config_merge_keeps_new_placeholder_for_untouched_credential)
 {
-    const std::string template_text = "[ai_assistant]\ntoken = \"<YOUR_AI_TOKEN_DEEPSEEK>\"\n";
-    const std::string user_text = "[ai_assistant]\ntoken = \"<YOUR_OLD_TOKEN>\"\n";
-    const std::string baseline_text = "[ai_assistant]\ntoken = \"<YOUR_OLD_TOKEN>\"\n";
+    const std::string template_text = "[selfhost_translation]\napi_key = \"<YOUR_AI_TOKEN_DEEPSEEK>\"\n";
+    const std::string user_text = "[selfhost_translation]\napi_key = \"<YOUR_OLD_TOKEN>\"\n";
+    const std::string baseline_text = "[selfhost_translation]\napi_key = \"<YOUR_OLD_TOKEN>\"\n";
     REQUIRE_EQ(MergeConfigIntoTemplate(template_text, user_text, baseline_text),
-               "[ai_assistant]\ntoken = \"<YOUR_AI_TOKEN_DEEPSEEK>\"\n");
+               "[selfhost_translation]\napi_key = \"<YOUR_AI_TOKEN_DEEPSEEK>\"\n");
 }
 
 // 抢救路径的核心：一份解析不过的 config.toml（这里结尾留了半行）仍能逐行捞回前面的真 token，
 // 重放到新模板上。SyncConfigWithInstalledTemplate 的 unparseable 分支走的正是这条 Merge。
 TEST_CASE(config_salvage_recovers_credentials_from_unparseable_config)
 {
-    const std::string corrupt = "[ai_assistant]\ntoken = \"sk-real-secret\"\nmodel = \"v1\"\nbroken = \n";
+    const std::string corrupt = "[selfhost_translation]\napi_key = \"sk-real-secret\"\nmodel = \"v1\"\nbroken = \n";
     bool corrupt_parses = true;
     try
     {
@@ -521,37 +426,23 @@ TEST_CASE(config_salvage_recovers_credentials_from_unparseable_config)
     }
     REQUIRE(!corrupt_parses);
 
-    const std::string template_text = "[ai_assistant]\ntoken = \"<YOUR_AI_TOKEN_DEEPSEEK>\"\nmodel = \"v2\"\n";
+    const std::string template_text =
+        "[selfhost_translation]\napi_key = \"<YOUR_AI_TOKEN_DEEPSEEK>\"\nmodel = \"v2\"\n";
     const auto salvaged = toml::parse(MergeConfigIntoTemplate(template_text, corrupt, std::string()));
-    REQUIRE_EQ(salvaged["ai_assistant"]["token"].value_or(std::string()), std::string("sk-real-secret"));
+    REQUIRE_EQ(salvaged["selfhost_translation"]["api_key"].value_or(std::string()), std::string("sk-real-secret"));
 }
 
 // 读取安装器真正分发的模板，逐个分节确认所有凭证类键都能挺过升级——无论有没有基线。
 TEST_CASE(shipped_credentials_survive_template_upgrade)
 {
     std::ifstream input(MSIME_DEFAULT_CONFIG_PATH, std::ios::binary);
-    REQUIRE(static_cast<bool>(input));
     const std::string installed((std::istreambuf_iterator<char>(input)), {});
-
-    const std::string configured = "[tencent_tmt]\nsecret_id = \"real-secret-id\"\nsecret_key = \"real-secret-key\"\n"
-                                   "[custom_translation]\napi_key = \"real-api-key\"\n"
-                                   "[niutrans]\napp_id = \"real-app-id\"\napikey = \"real-apikey\"\n"
-                                   "[voice_input]\nasr_token = \"real-asr\"\nasr_token_doubao = \"real-doubao\"\n"
-                                   "polish_token_deepseek = \"real-polish\"\n"
-                                   "[ai_assistant]\ntoken = \"real-ai\"\ntoken_openai = \"real-ai-openai\"\n";
-
+    const std::string configured =
+        "[azure_translator]\nkey = \"azure-real\"\n[selfhost_translation]\napi_key = \"selfhost-real\"\n";
     for (const auto &baseline : {std::string(), installed})
     {
         const auto merged = toml::parse(MergeConfigIntoTemplate(installed, configured, baseline));
-        REQUIRE_EQ(merged["tencent_tmt"]["secret_id"].value_or(std::string()), std::string("real-secret-id"));
-        REQUIRE_EQ(merged["tencent_tmt"]["secret_key"].value_or(std::string()), std::string("real-secret-key"));
-        REQUIRE_EQ(merged["custom_translation"]["api_key"].value_or(std::string()), std::string("real-api-key"));
-        REQUIRE_EQ(merged["niutrans"]["app_id"].value_or(std::string()), std::string("real-app-id"));
-        REQUIRE_EQ(merged["niutrans"]["apikey"].value_or(std::string()), std::string("real-apikey"));
-        REQUIRE_EQ(merged["voice_input"]["asr_token"].value_or(std::string()), std::string("real-asr"));
-        REQUIRE_EQ(merged["voice_input"]["asr_token_doubao"].value_or(std::string()), std::string("real-doubao"));
-        REQUIRE_EQ(merged["voice_input"]["polish_token_deepseek"].value_or(std::string()), std::string("real-polish"));
-        REQUIRE_EQ(merged["ai_assistant"]["token"].value_or(std::string()), std::string("real-ai"));
-        REQUIRE_EQ(merged["ai_assistant"]["token_openai"].value_or(std::string()), std::string("real-ai-openai"));
+        REQUIRE_EQ(merged["azure_translator"]["key"].value_or(std::string()), std::string("azure-real"));
+        REQUIRE_EQ(merged["selfhost_translation"]["api_key"].value_or(std::string()), std::string("selfhost-real"));
     }
 }

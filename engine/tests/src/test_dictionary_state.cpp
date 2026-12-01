@@ -1,13 +1,13 @@
-#include <metasequoia/dictionary_state.h>
-#include <metasequoia/session.h>
-#include "../../core/data_path.h"
 #include "../../contracts/assets/assets.h"
+#include "../../core/data_path.h"
 #include "../../english/english_dictionary.h"
 #include "../../user_dictionary/user_dictionary_journal.h"
 #include "test_directory_cleanup.h"
-#include <sqlite3.h>
 #include <chrono>
 #include <iostream>
+#include <metasequoia/dictionary_state.h>
+#include <metasequoia/session.h>
+#include <sqlite3.h>
 #include <stdexcept>
 
 using namespace metasequoia;
@@ -51,7 +51,9 @@ void run(bool capacity)
         "CREATE TABLE wubi86(key TEXT,value TEXT,weight INTEGER);"
         "CREATE TABLE quick_parases(key TEXT,value TEXT,weight INTEGER);"
         "CREATE INDEX idx_quick_parases_key_weight ON quick_parases(key,weight DESC);");
-    check(EnglishDictionary::ensure_schema(path_to_utf8(resources / assets::english_dictionary)), "English schema");
+    sql(resources / assets::english_dictionary,
+        "CREATE TABLE english_words(word TEXT,display TEXT,weight INTEGER,PRIMARY KEY(word,display));CREATE TABLE "
+        "zh_en_glosses(chinese TEXT PRIMARY KEY,english_gloss TEXT)");
     if (capacity)
     {
         std::size_t count = 0;

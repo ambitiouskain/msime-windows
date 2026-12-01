@@ -1,16 +1,16 @@
 #pragma once
 
 #include "engine/core/input_session.h"
-#include "engine/shuangpin/shuangpin_dictionary.h"
+#include "engine/core/word_item.h"
 #include <Windows.h>
+#include <optional>
 #include <string>
 #include <vector>
-#include <optional>
 
 class IInputSession
 {
   public:
-    using WordItem = DictionaryUlPb::WordItem;
+    using WordItem = ::WordItem;
 
     using SelectionTransition = metasequoia::InputSession::SelectionTransition;
     using CloudQueryState = metasequoia::InputSession::CloudQueryState;

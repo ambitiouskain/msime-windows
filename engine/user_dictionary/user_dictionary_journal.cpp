@@ -1,9 +1,14 @@
+#include "user_dictionary_journal.h"
 #include "../contracts/assets/assets.h"
 #include "../contracts/dictionary/format.h"
-#include "user_dictionary_journal.h"
 #include <metasequoia/personal_dictionary.h>
 
-#include <sqlite3.h>
+#include "../common/json.h"
+#include "../core/data_path.h"
+#include "../english/english_dictionary.h"
+#include "../local_modes/local_database.h"
+#include "../quanpin/quanpin_utils.h"
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cstdint>
@@ -11,18 +16,92 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <memory>
-#include <optional>
-#include <vector>
-#include <algorithm>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <numeric>
-#include "../core/data_path.h"
-#include "../english/english_dictionary.h"
-#include "../local_modes/local_database.h"
-#include "../neural/json.h"
-#include "../quanpin/quanpin_utils.h"
+#include <optional>
+#include <sqlite3.h>
+#include <vector>
+
+// Replay compatibility preserves previously learned English rows; lite input never queries them.
+namespace
+{
+bool EnsureLegacyEnglishUserSchema(const std::string &db_path)
+{
+    sqlite3 *database = nullptr;
+    if (sqlite3_open_v2(db_path.c_str(), &database, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK)
+    {
+        if (database != nullptr)
+            sqlite3_close(database);
+        return false;
+    }
+
+    bool has_weight = false;
+    bool composite_primary_key = false;
+    bool has_table = false;
+    sqlite3_stmt *columns = nullptr;
+    if (sqlite3_prepare_v2(database, "PRAGMA table_info(english_words)", -1, &columns, nullptr) == SQLITE_OK)
+    {
+        int primary_key_columns = 0;
+        while (sqlite3_step(columns) == SQLITE_ROW)
+        {
+            has_table = true;
+            const auto *name = reinterpret_cast<const char *>(sqlite3_column_text(columns, 1));
+            has_weight = has_weight || (name != nullptr && std::string(name) == "weight");
+            if (sqlite3_column_int(columns, 5) > 0)
+                ++primary_key_columns;
+        }
+        composite_primary_key = primary_key_columns == 2;
+    }
+    if (columns != nullptr)
+        sqlite3_finalize(columns);
+
+    bool english_words_ok = false;
+    if (!has_table)
+    {
+        english_words_ok = sqlite3_exec(database,
+                                        "CREATE TABLE english_words("
+                                        "word TEXT COLLATE BINARY NOT NULL,display TEXT NOT NULL,"
+                                        "weight INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(word,display)) WITHOUT ROWID;",
+                                        nullptr, nullptr, nullptr) == SQLITE_OK;
+    }
+    else if (has_weight && composite_primary_key)
+    {
+        english_words_ok = true;
+    }
+    else
+    {
+        const char *copy_sql = has_weight ? "INSERT OR IGNORE INTO english_words_new(word,display,weight) "
+                                            "SELECT word,display,weight FROM english_words;"
+                                          : "INSERT OR IGNORE INTO english_words_new(word,display,weight) "
+                                            "SELECT word,display,0 FROM english_words;";
+        english_words_ok = sqlite3_exec(database, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr) == SQLITE_OK &&
+                           sqlite3_exec(database,
+                                        "CREATE TABLE english_words_new("
+                                        "word TEXT COLLATE BINARY NOT NULL,display TEXT NOT NULL,"
+                                        "weight INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(word,display)) WITHOUT ROWID",
+                                        nullptr, nullptr, nullptr) == SQLITE_OK &&
+                           sqlite3_exec(database, copy_sql, nullptr, nullptr, nullptr) == SQLITE_OK &&
+                           sqlite3_exec(database, "DROP TABLE english_words", nullptr, nullptr, nullptr) == SQLITE_OK &&
+                           sqlite3_exec(database, "ALTER TABLE english_words_new RENAME TO english_words", nullptr,
+                                        nullptr, nullptr) == SQLITE_OK;
+        sqlite3_exec(database, english_words_ok ? "COMMIT" : "ROLLBACK", nullptr, nullptr, nullptr);
+    }
+
+    const bool gloss_tables_ok =
+        english_words_ok &&
+        sqlite3_exec(database,
+                     "CREATE TABLE IF NOT EXISTS en_zh_glosses("
+                     "english TEXT COLLATE BINARY PRIMARY KEY,chinese_gloss TEXT NOT NULL) WITHOUT ROWID;"
+                     "CREATE TABLE IF NOT EXISTS zh_en_glosses("
+                     "chinese TEXT COLLATE BINARY PRIMARY KEY,english_gloss TEXT NOT NULL) WITHOUT ROWID;"
+                     "PRAGMA user_version=3;",
+                     nullptr, nullptr, nullptr) == SQLITE_OK;
+    sqlite3_close(database);
+    return gloss_tables_ok;
+}
+} // namespace
 
 namespace user_dictionary
 {
@@ -1337,7 +1416,7 @@ bool learn_entered_english_word(const std::string &english_db_path, const std::s
     std::transform(word.begin(), word.end(), word.begin(),
                    [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
     weight = (std::max)(std::int64_t{0}, weight);
-    if (!EnglishDictionary::ensure_schema(english_db_path))
+    if (!EnsureLegacyEnglishUserSchema(english_db_path))
         return false;
 
     auto database = open_database(english_db_path, SQLITE_OPEN_READWRITE);
@@ -1806,7 +1885,7 @@ ReplayResult replay(const std::string &user_db_path, const std::string &main_db_
         result.error = "cannot open user dictionary database";
         return result;
     }
-    if (!EnglishDictionary::ensure_schema(english_db_path))
+    if (!EnsureLegacyEnglishUserSchema(english_db_path))
     {
         result.error = "cannot migrate English dictionary database";
         return result;
@@ -2031,7 +2110,7 @@ PersonalDictionaryEditResult edit_personal_dictionary(const RuntimePaths &paths,
         paths.validate();
         const auto journal_path = path_to_utf8(paths.user(assets::user_journal));
         const auto english_path = path_to_utf8(paths.dictionary(assets::english_dictionary));
-        if (!ensure_user_database(journal_path) || !EnglishDictionary::ensure_schema(english_path))
+        if (!ensure_user_database(journal_path) || !EnsureLegacyEnglishUserSchema(english_path))
             return {false, "Cannot prepare personal dictionary storage"};
         auto db = open_database(path_to_utf8(paths.dictionary(assets::main_dictionary)), SQLITE_OPEN_READWRITE);
         if (!db)

@@ -1,15 +1,15 @@
-#include <metasequoia/session.h>
-#include "../../core/data_path.h"
 #include "../../contracts/assets/assets.h"
+#include "../../core/data_path.h"
 #include "../../english/english_dictionary.h"
 #include "../../user_dictionary/user_dictionary_journal.h"
 #include "test_directory_cleanup.h"
-#include <sqlite3.h>
 #include <algorithm>
 #include <chrono>
-#include <fstream>
-#include <stdexcept>
 #include <cstdio>
+#include <fstream>
+#include <metasequoia/session.h>
+#include <sqlite3.h>
+#include <stdexcept>
 
 namespace
 {
@@ -82,15 +82,16 @@ int run_test()
             "INSERT INTO tbl_2_n VALUES('ni''hao','nh','你好',10000),('ni''hao','nh','拟好',9000);"
             "CREATE TABLE wubi86(key TEXT,value TEXT,weight INTEGER);"
             "INSERT INTO wubi86 VALUES('wq','你好',10000),('wq','拟好',9000);");
-    require(EnglishDictionary::ensure_schema(path_to_utf8(resources / assets::english_dictionary)),
-            "English schema failed");
+    execute(resources / assets::english_dictionary,
+            "CREATE TABLE english_words(word TEXT,display TEXT,weight INTEGER,PRIMARY KEY(word,display));CREATE TABLE "
+            "zh_en_glosses(chinese TEXT PRIMARY KEY,english_gloss TEXT)");
     execute(resources / assets::english_dictionary,
             "INSERT INTO english_words(word,display,weight) VALUES('hello','hello',100),('help','help',50);");
     const auto main_before = bytes(resources / assets::main_dictionary);
     const auto english_before = bytes(resources / assets::english_dictionary);
     // A later deletion must win over an earlier pin when the journal is replayed.
     for (const bool pin_first : {false, true})
-        for (const auto scheme : {SchemeType::Quanpin, SchemeType::Shuangpin, SchemeType::Wubi})
+        for (const auto scheme : {SchemeType::Quanpin})
         {
             const auto suffix = std::to_string(static_cast<int>(scheme)) + (pin_first ? "-pinned" : "");
             const auto user = root / ("user-" + suffix);
@@ -129,41 +130,6 @@ int run_test()
             type(rolled_back, input);
             require(!has(rolled_back, "拟好"), "Removed phrase reappeared after rollback");
         }
-    for (const bool pin_first : {false, true})
-        for (const int mode : {0, 1, 2})
-        {
-            SessionOptions options;
-            const auto suffix = std::to_string(mode) + (pin_first ? "-pinned" : "");
-            const auto user = root / ("english-user-" + suffix);
-            const auto cache = root / ("english-cache-" + suffix);
-            options.paths = prepare_runtime_paths(resources, user, cache, "v1");
-            options.learning = false;
-            options.english.mixed_candidates = mode == 2;
-            {
-                Session session(options);
-                if (mode == 0)
-                    session.set_dedicated_english(true);
-                else if (mode == 1)
-                    session.character('Y', true);
-                type(session, "he");
-                const auto before = session.snapshot().preedit;
-                if (pin_first)
-                {
-                    const auto pinned = session.pin(index_of(session, "help"));
-                    require(pinned.handled && !pinned.commit && !pinned.diagnostic,
-                            "English pin before removal failed");
-                }
-                const auto result = session.remove(index_of(session, "help"));
-                require(result.handled && !result.commit && !result.diagnostic &&
-                            session.snapshot().preedit == before && !has(session, "help") && has(session, "hello"),
-                        "English removal lost input or failed to refresh candidates");
-            }
-            options.paths = prepare_runtime_paths(resources, user, cache, "v2");
-            Session replayed(options);
-            replayed.set_dedicated_english(true);
-            type(replayed, "he");
-            require(!has(replayed, "help") && has(replayed, "hello"), "English deletion did not survive replay");
-        }
     SessionOptions failure_options;
     failure_options.paths = prepare_runtime_paths(resources, root / "failure-user", root / "failure-cache", "v1");
     failure_options.learning = false;
@@ -186,13 +152,6 @@ int run_test()
         type(session, "ni");
         require(!session.remove(index_of(session, "你")).handled, "Single character was not protected");
         session.command(Command::Cancel);
-        session.set_dedicated_english(true);
-        type(session, "he");
-        const auto english_result = session.remove(index_of(session, "help"));
-        require(english_result.diagnostic && has(session, "help"), "English journal failure was hidden");
-        require(count(failure_options.paths.dictionary(assets::english_dictionary),
-                      "SELECT count(*) FROM english_words WHERE word='help'") == 1,
-                "English deletion was not rolled back");
     }
     // The legacy English caller uses the same rollback guarantee.
     require(!user_dictionary::delete_english_candidate(

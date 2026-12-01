@@ -42,6 +42,15 @@ replay an ambiguously delivered toggle; older peers simply omit the optional bit
 
 `tests/windows_ipc_contract.cpp` executes wire-layout/upgrade/framing cases on all Engine CI platforms and both Windows TSF architectures.
 
+`KeyEvent` packets carry the client's spelling before the key in `pinyin_string` whenever the client is
+composing with the caret at the end of the spelling (empty otherwise; older DLLs always send it empty).
+The Server keeps one session for all clients, and another client's activation clears it while the first
+client may still show its composition. The Server remembers the spelling such a switch cleared and
+rebuilds its session from the key's spelling only when its own session is empty and the spelling matches
+exactly, or when the key carries `FanyImePipeFlags::CompositionResume`: the client took an unconverted
+spelling back out of the document after its host terminated the composition on a focus steal, and this
+key starts the composition from it again. Only plain pinyin (`a-z` and `'`) is restored.
+
 `TrilingualCycle` is optional. A supporting client advertises its capability and consumes
 the existing configured language hotkeys only while the Server's `TrilingualCycleChanged`
 setting (`[keybindings] trilingual_cycle`) is enabled. After matching a hotkey through the

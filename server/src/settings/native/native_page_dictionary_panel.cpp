@@ -797,7 +797,8 @@ std::array<std::wstring, 4> DictionaryPanel::HeaderLabels() const
 
 void DictionaryPanel::SetDictionary(const std::string &dictionary)
 {
-    dictionary_ = dictionary;
+    (void)dictionary;
+    dictionary_ = "quanpin";
     latestQueryId_.clear();
     lastQuery_.clear();
     offset_ = 0;

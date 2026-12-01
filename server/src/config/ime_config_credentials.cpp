@@ -1,10 +1,10 @@
 // 凭证类配置项的识别，以及它们在 config.toml 里的加密存储：加载后解密、写入前加密、旧明文就地迁移。
-#include "config/ime_config_internal.h"
+#include "cloud/translation_gloss.h"
 #include "config/credential_protection.h"
+#include "config/ime_config_internal.h"
 #include <set>
 #include <string>
 #include <vector>
-#include "voice-input/voice_providers.h"
 
 namespace
 {
@@ -15,7 +15,7 @@ std::optional<std::string> UnprotectedCredential(const std::string &literal)
     {
         const toml::table parsed = toml::parse("v = " + literal);
         const auto value = parsed["v"].value<std::string>();
-        if (value && !VoiceInput::IsPlaceholderToken(*value) && !CredentialProtection::IsProtected(*value))
+        if (value && CloudTranslation::IsUsableSecret(*value) && !CredentialProtection::IsProtected(*value))
             return value;
     }
     catch (const toml::parse_error &)
@@ -33,8 +33,8 @@ namespace ime_config_detail
 // 文件是否损坏，只要用户填过真值就一条都不能丢。
 bool IsCredentialKey(const std::string &key)
 {
-    static const std::set<std::string> exact = {"token",  "api_key",     "apikey",    "secret_id",   "secret_key",
-                                                "app_id", "asr_app_key", "asr_token", "polish_token"};
+    static const std::set<std::string> exact = {"key",        "token",  "api_key",     "apikey",    "secret_id",
+                                                "secret_key", "app_id", "asr_app_key", "asr_token", "polish_token"};
     if (exact.count(key) != 0)
     {
         return true;

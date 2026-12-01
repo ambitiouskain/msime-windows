@@ -1,21 +1,20 @@
 // 选词上屏：解析页内候选、等待候选窗渲染同步，以及 ProcessSelectionKey 的造词与调频学习。
-#include "ipc/event_listener_internal.h"
-#include <Windows.h>
-#include <string>
-#include <algorithm>
-#include <chrono>
-#include <cstdint>
-#include "ipc.h"
-#include "ipc/candidate_render_sync.h"
-#include "ipc/candidate_selection_policy.h"
-#include "ipc/input_key_policy.h"
-#include "utils/common_utils.h"
-#include "global/globals.h"
 #include "config/ime_config.h"
 #include "engine/local_modes/date_time_query.h"
 #include "engine/local_modes/quick_phrase_query.h"
+#include "global/globals.h"
+#include "ipc.h"
+#include "ipc/candidate_render_sync.h"
+#include "ipc/candidate_selection_policy.h"
+#include "ipc/event_listener_internal.h"
+#include "ipc/input_key_policy.h"
 #include "log/candidate_diag_log.h"
-#include "statistics/stats_candidate_capture.h"
+#include "utils/common_utils.h"
+#include <Windows.h>
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <string>
 
 using namespace event_listener_detail;
 
@@ -271,8 +270,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
         // 才记账，避免多算未上屏的段。
         // 五笔四码唯一自动上屏由调用方关掉 count_first_word：那一刻码表只有一个候选，用户没有做选择，
         // 计进去只会把命中率抬向 100%。
-        const bool counts_toward_first_word = count_first_word && !g_english_input_mode && !japanese_candidate &&
-                                              MsimeStats::CountsTowardFirstWordSelection(curWordItem);
+        const bool counts_toward_first_word = count_first_word && !g_english_input_mode && !japanese_candidate && true;
         // 造词是分段选的：只要前面有一段没选首位，整次上屏就不算命中，否则最后一段（剩余部分
         // 通常排第一）会把排序失败的提交记成命中。
         const bool was_creating_word_before_selection = GlobalIme::composition.creating_word.active;
@@ -318,7 +316,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             }
             // 同理，这条捷径也到不了下面的 AI 上下文累积。造词前缀在它自己被选中的那次
             // ProcessSelectionKey 里已经追加过了，这里只补本次提交的这一段。
-            AppendAiContext(curWord);
+            ;
             if (curWordItem.source == CandidateSource::EnglishDictionary && isNeedUpdateWeight)
             {
                 EnqueueAdjustCandidateRankingTask(/*english=*/true, /*wubi=*/false, EnglishRankingContextKey(),
@@ -329,10 +327,9 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             if (curWordItem.source == CandidateSource::DateTime)
             {
                 EnqueueLearnDateTimeOrderTask(curWordItem.pinyin, client_id, activation_epoch);
-            }
-            UpdateCloudInput("");
-            UpdateEnglishInput("");
-            UpdateMixedInput({});
+            };
+            ;
+            ;
             g_inputSession->reset_state();
             if (g_r_mode_original_session)
             {
@@ -343,7 +340,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             ClearSpecialModeTriggers();
             if (counts_toward_first_word)
             {
-                MsimeStats::RecordCandidateSelection(first_word_hit);
+                ;
             }
             return;
         }
@@ -517,7 +514,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             Global::ai_candidate = {};
         }
 
-        AppendAiContext(curWord);
+        ;
 
         if (!isNeedCreateWord)
         {
@@ -537,7 +534,7 @@ void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_e
             // 按用户决策记首词命中的分子/分母；造词中间段走 else 分支，不计。
             if (counts_toward_first_word)
             {
-                MsimeStats::RecordCandidateSelection(first_word_hit);
+                ;
             }
         }
         else

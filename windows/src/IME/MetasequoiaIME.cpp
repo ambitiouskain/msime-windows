@@ -1,28 +1,28 @@
-#include "Private.h"
-#include "Globals.h"
 #include "MetasequoiaIME.h"
+#include "../Utils/PerfTimer.h"
 #include "CandidateListUIPresenter.h"
-#include "CompositionProcessorEngine.h"
-#include "Compartment.h"
-#include "define.h"
-#include <debugapi.h>
-#include <namedpipeapi.h>
-#include <winnt.h>
-#include <winuser.h>
-#include <Windows.h>
-#include <shellapi.h>
-#include <algorithm>
-#include <atomic>
-#include <string>
-#include <vector>
-#include "FanyLog.h"
-#include "Ipc.h"
 #include "CommonUtils.h"
+#include "Compartment.h"
+#include "CompositionProcessorEngine.h"
+#include "FanyLog.h"
 #include "Global/FanyDefines.h"
 #include "Global/GameCompat.h"
-#include "Utils/FanyUtils.h"
-#include "../Utils/PerfTimer.h"
+#include "Globals.h"
+#include "Ipc.h"
 #include "MetasequoiaIMEInternal.h"
+#include "Private.h"
+#include "Utils/FanyUtils.h"
+#include "define.h"
+#include <Windows.h>
+#include <algorithm>
+#include <atomic>
+#include <debugapi.h>
+#include <namedpipeapi.h>
+#include <shellapi.h>
+#include <string>
+#include <vector>
+#include <winnt.h>
+#include <winuser.h>
 
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Ole32.lib")
@@ -273,11 +273,6 @@ CMetasequoiaIME::CMetasequoiaIME()
     _expectedWorkerFocusToken.store(0);
     _acknowledgedWorkerFocusToken.store(0);
     _compositionEpoch.store(1);
-    _voiceCompositionAssemble.clear();
-    _voiceCompositionAssembleMsg = 0;
-    _voiceCompositionAssembleGeneration = 0;
-    _voiceCompositionAssembleActive = false;
-    _voiceCompositionActive = false;
     _localSessionResetPending.store(false);
     _localSessionResetToken.store(0);
     _localResetEditSessionQueued = false;
@@ -945,6 +940,10 @@ ExitError:
 
 STDAPI CMetasequoiaIME::Deactivate()
 {
+    _ForgetResumableSpelling();
+    _resumePendingRaw.clear();
+    _resumeEditRaw.clear();
+    _resumeRequestId = 0;
     _UninitBareShiftKeyboardHook();
     Global::HostUiLessMode = false;
     Global::CandidateUiLessMode = false;

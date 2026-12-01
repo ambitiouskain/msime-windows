@@ -6,7 +6,6 @@
 #include "engine/core/sentence_association_options.h"
 #include "engine/local_modes/radical_query.h"
 #include "engine/quanpin/quanpin_utils.h"
-#include "settings/neural_model.h"
 
 #include <filesystem>
 
@@ -33,17 +32,6 @@ std::string ResolveCollocationModelPath(const std::string &model_id)
     return file.u8string();
 }
 
-std::string ResolveNeuralDesktopModelPath()
-{
-    const std::filesystem::path file = neural_model::ModelFile();
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(file, error) || error)
-    {
-        return {};
-    }
-    return metasequoia::path_to_utf8(file);
-}
-
 EngineInputSession::EngineInputSession(SchemeType scheme, const ShuangpinProfile &profile)
     : paths_(metasequoia::RuntimePaths::legacy()), session_(scheme, profile, paths_)
 {
@@ -53,10 +41,15 @@ EngineInputSession::EngineInputSession(SchemeType scheme, const ShuangpinProfile
 void EngineInputSession::ApplyConfiguration()
 {
     const auto scheme = session_.scheme();
-    if (scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin)
+    const bool helpcode_enabled = scheme == SchemeType::Quanpin     ? GetConfiguredQuanpinHelpcodeEnabled()
+                                  : scheme == SchemeType::Shuangpin ? GetConfiguredShuangpinHelpcodeEnabled()
+                                                                    : false;
+    // Filtering and the candidate annotations both need helpcodes switched on; the table
+    // (a few MB) stays unloaded until then.
+    if (helpcode_enabled)
     {
-        const auto &schema = scheme == SchemeType::Quanpin ? GetConfiguredQuanpinHelpcodeSchema()
-                                                           : GetConfiguredShuangpinHelpcodeSchema();
+        const auto &schema =
+            scheme == SchemeType::Quanpin ? GetConfiguredQuanpinHelpcodeSchema() : GetConfiguredQuanpinHelpcodeSchema();
         if (schema != helpcode_schema_)
         {
             // Keep filtering and annotations on this session's captured resource layout.
@@ -69,15 +62,6 @@ void EngineInputSession::ApplyConfiguration()
             }
         }
     }
-    session_.set_shuangpin_helpcode_enabled(GetConfiguredShuangpinHelpcodeEnabled());
-    // 大写触发给生效值：句中辅助码占着大写时末尾辅助码不收，与发给 TSF 的 EndHelpcodeTriggersChanged 一致。
-    session_.set_shuangpin_helpcode_triggers(GetConfiguredShuangpinHelpcodeDirect(),
-                                             IsConfiguredEndHelpcodeUppercaseTrigger());
-    session_.set_mid_sentence_helpcode_enabled(GetConfiguredShuangpinMidSentenceHelpcodeEnabled());
-    session_.set_direct_helpcode_enabled(GetConfiguredShuangpinDirectHelpcodeEnabled());
-    session_.set_direct_helpcode_markers(GetConfiguredShuangpinDirectHelpcodeSlash(),
-                                         GetConfiguredShuangpinDirectHelpcodeUppercase());
-    session_.set_mid_sentence_uppercase_trigger_enabled(GetConfiguredShuangpinMidSentenceHelpcodeUppercase());
     session_.set_quanpin_helpcode_enabled(GetConfiguredQuanpinHelpcodeEnabled());
     const unsigned autocorrect_types =
         (GetConfiguredQuanpinAutocorrectTransposition() ? quanpin::kAutocorrectTransposition : 0u) |
@@ -91,10 +75,7 @@ void EngineInputSession::ApplyConfiguration()
     SentenceAssociationOptions association;
     association.word_lattice = GetConfiguredAssocSentenceWordLattice();
     association.google = GetConfiguredAssocSentenceGoogle();
-    association.neural_desktop = GetConfiguredAssocSentenceNeuralDesktop();
     // 高精度档模型按需下载：开关开着才去盘上找（每次击键都会走到这里），没下载时路径为空。
-    association.neural_desktop_model = association.neural_desktop ? ResolveNeuralDesktopModelPath() : std::string();
-    association.neural_keyboard = GetConfiguredAssocSentenceNeuralKeyboard();
     association.show_next_on_duplicate = GetConfiguredAssocSentenceShowNextOnDuplicate();
     // octagram 语法模型总开关：开关关时连模型路径都不解析。引擎侧的加成分由 collocation_model
     // 非空隐含开启，没有独立开关，所以路径空即全部能力关闭；模型缺席时同样置空重排，
@@ -112,13 +93,6 @@ void EngineInputSession::ApplyConfiguration()
     association.collocation_grammar.weak_collocation_penalty = GetConfiguredAssocSentenceCollocationWeakPenalty();
     association.collocation_grammar.rear_penalty = GetConfiguredAssocSentenceCollocationRearPenalty();
     session_.set_sentence_association(association);
-    session_.set_shuangpin_preedit_uses_raw(GetConfiguredShuangpinPreeditMode() == "shuangpin");
-    // 五笔拼音混输与 z 键角色是两个独立设置：混输是「同时给五笔和拼音候选」，z 键角色只管
-    // z 是普通字母还是通配。每次击键重读，设置页改动对下一键立即生效。
-    metasequoia::WubiInputOptions wubi_options;
-    wubi_options.mixed_pinyin = GetConfiguredWubiMixedPinyin();
-    wubi_options.z_wildcard = GetConfiguredWubiZMode() == "wildcard";
-    session_.set_wubi_input_options(wubi_options);
 }
 
 void EngineInputSession::handle_key(UINT vk, UINT modifiers_down, WCHAR wch)

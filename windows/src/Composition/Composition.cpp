@@ -1,16 +1,16 @@
-#include "Private.h"
-#include "Globals.h"
-#include "MetasequoiaIME.h"
 #include "CompositionProcessorEngine.h"
+#include "FanyDefines.h"
+#include "Globals.h"
+#include "Ipc.h"
+#include "MetasequoiaIME.h"
+#include "Private.h"
+#include "char_classify.h"
+#include "stats_collector.h"
 #include <algorithm>
 #include <cwctype>
 #include <debugapi.h>
 #include <fmt/xchar.h>
 #include <string>
-#include "FanyDefines.h"
-#include "Ipc.h"
-#include "char_classify.h"
-#include "stats_collector.h"
 
 namespace
 {
@@ -1171,14 +1171,18 @@ STDAPI CMetasequoiaIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfCo
     ITfComposition *terminatedComposition = pComposition;
     terminatedComposition->AddRef();
 
-    // The host-forced termination keeps the text in the document (see the
-    // Do NOT SetText(empty) note below), so this is a real commit and must be
-    // counted before any teardown runs.
-    _CaptureCompositionStats(ecWrite, terminatedComposition);
+    // A focus steal takes the unconverted spelling back out of the document so
+    // that typing can resume it; otherwise the host-forced termination keeps the
+    // text (see the Do NOT SetText(empty) note below), so it is a real commit and
+    // must be counted before any teardown runs.
+    const bool keptForResume = _pContext && _KeepTerminatedSpellingForResume(ecWrite, _pContext, terminatedComposition);
+    if (!keptForResume)
+    {
+        _CaptureCompositionStats(ecWrite, terminatedComposition);
+    }
 
     _pComposition->Release();
     _pComposition = nullptr;
-    _voiceCompositionActive = false;
 
     ITfContext *ownerContext = _pContext;
     if (ownerContext)
@@ -1224,6 +1228,98 @@ STDAPI CMetasequoiaIME::OnCompositionTerminated(TfEditCookie ecWrite, _In_ ITfCo
     }
 
     return S_OK;
+}
+
+//+---------------------------------------------------------------------------
+//
+// _KeepTerminatedSpellingForResume
+//
+// Only a host termination caused by another process taking the foreground,
+// and only a composition that still shows exactly the raw spelling: anything
+// the user converted, a creating word or another preedit style stays as the
+// host committed it.
+//----------------------------------------------------------------------------
+
+bool CMetasequoiaIME::_KeepTerminatedSpellingForResume(TfEditCookie ec, _In_ ITfContext *pContext,
+                                                       _In_ ITfComposition *pComposition)
+{
+    _ForgetResumableSpelling();
+    DWORD foregroundProcess = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &foregroundProcess);
+    if (foregroundProcess == 0 || foregroundProcess == GetCurrentProcessId() || !_pCompositionProcessorEngine ||
+        !GlobalIme::word_for_creating_word.empty())
+    {
+        return false;
+    }
+    const CStringRange &buffer = _pCompositionProcessorEngine->GetKeystrokeBuffer();
+    if (!buffer.Get() || buffer.GetLength() == 0 || buffer.GetLength() > MAX_PINYIN_LENGTH ||
+        _pCompositionProcessorEngine->GetCaretPosition() != buffer.GetLength())
+    {
+        return false;
+    }
+    const std::wstring raw(buffer.Get(), buffer.GetLength());
+    if (raw.front() == L'\'' ||
+        !std::all_of(raw.begin(), raw.end(), [](wchar_t ch) { return (ch >= L'a' && ch <= L'z') || ch == L'\''; }))
+    {
+        return false;
+    }
+
+    ITfRange *range = nullptr;
+    if (FAILED(pComposition->GetRange(&range)) || range == nullptr)
+    {
+        return false;
+    }
+    // One unit more than the spelling: a longer document range is not ours to empty.
+    WCHAR text[MAX_PINYIN_LENGTH + 2] = {};
+    ULONG fetched = 0;
+    ITfRange *probe = nullptr;
+    bool matches = SUCCEEDED(range->Clone(&probe)) && probe &&
+                   SUCCEEDED(SafeRangeGetText(probe, ec, 0, text, static_cast<ULONG>(raw.size() + 1), &fetched)) &&
+                   fetched == raw.size() && raw.compare(0, raw.size(), text, fetched) == 0;
+    if (probe)
+    {
+        probe->Release();
+    }
+    if (matches)
+    {
+        matches = SUCCEEDED(range->SetText(ec, 0, L"", 0));
+    }
+    range->Release();
+    if (!matches)
+    {
+        return false;
+    }
+
+    ITfDocumentMgr *documentMgr = nullptr;
+    if (FAILED(pContext->GetDocumentMgr(&documentMgr)) || documentMgr == nullptr)
+    {
+        // The letters are gone from the document; without an owner they cannot
+        // come back, so put them back where they were.
+        ITfRange *restore = nullptr;
+        if (SUCCEEDED(pComposition->GetRange(&restore)) && restore)
+        {
+            restore->SetText(ec, 0, raw.c_str(), static_cast<LONG>(raw.size()));
+            restore->Release();
+        }
+        return false;
+    }
+    _resumableRaw = raw;
+    _pResumableDocMgr = documentMgr;
+    _resumableTick = GetTickCount64();
+    DebugTsfIssue47(L"host-terminated-spelling-kept", FANY_IME_NO_REQUEST_ID, 0, L'\0', 0, 0, -1, TRUE, raw.size(),
+                    S_OK, _CaptureCompositionEpoch());
+    return true;
+}
+
+void CMetasequoiaIME::_ForgetResumableSpelling()
+{
+    _resumableRaw.clear();
+    _resumableTick = 0;
+    if (_pResumableDocMgr)
+    {
+        _pResumableDocMgr->Release();
+        _pResumableDocMgr = nullptr;
+    }
 }
 
 //+---------------------------------------------------------------------------

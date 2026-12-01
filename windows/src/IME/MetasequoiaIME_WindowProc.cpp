@@ -1,30 +1,30 @@
 // The hidden message window: CMetasequoiaIME_WindowProc and its handlers, plus the theme registry
 // watcher and language-bar icon refresh that post to it.
 
-#include "Private.h"
-#include "Globals.h"
-#include "MetasequoiaIME.h"
+#include "../Utils/PerfTimer.h"
 #include "CandidateListUIPresenter.h"
-#include "CompositionProcessorEngine.h"
+#include "CommonUtils.h"
 #include "Compartment.h"
+#include "CompositionProcessorEngine.h"
+#include "FanyLog.h"
+#include "Global/FanyDefines.h"
+#include "Globals.h"
+#include "Ipc.h"
+#include "MetasequoiaIME.h"
+#include "MetasequoiaIMEInternal.h"
+#include "Private.h"
+#include "Utils/FanyUtils.h"
 #include "define.h"
-#include <debugapi.h>
-#include <namedpipeapi.h>
-#include <winnt.h>
-#include <winuser.h>
 #include <Windows.h>
-#include <shellapi.h>
 #include <algorithm>
 #include <atomic>
+#include <debugapi.h>
+#include <namedpipeapi.h>
+#include <shellapi.h>
 #include <string>
 #include <vector>
-#include "FanyLog.h"
-#include "Ipc.h"
-#include "CommonUtils.h"
-#include "Global/FanyDefines.h"
-#include "Utils/FanyUtils.h"
-#include "../Utils/PerfTimer.h"
-#include "MetasequoiaIMEInternal.h"
+#include <winnt.h>
+#include <winuser.h>
 
 using namespace metasequoia_ime_detail;
 
@@ -621,15 +621,6 @@ LRESULT CALLBACK CMetasequoiaIME_WindowProc(HWND hWnd, UINT message, WPARAM wPar
         }
         break;
     }
-    case WM_UpdateVoiceComposition:
-        pIME->_DispatchUnsolicitedVoiceText(wParam, FUNCTION_UPDATE_VOICE_COMPOSITION);
-        break;
-    case WM_CommitVoiceComposition:
-        pIME->_DispatchUnsolicitedVoiceText(wParam, FUNCTION_COMMIT_VOICE_COMPOSITION);
-        break;
-    case WM_CancelVoiceComposition:
-        pIME->_DispatchUnsolicitedVoiceText(wParam, FUNCTION_CANCEL_VOICE_COMPOSITION);
-        break;
     case WM_ApplyUiLessCandidates: {
         CMetasequoiaIME::WorkerCandidateCommit request;
         if (!pIME->_TakeServerCandidateCommit(static_cast<UINT>(wParam), request))

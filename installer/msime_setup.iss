@@ -18,9 +18,9 @@
 ; 上面两条都不把 PDB 打进包；要带符号用 .\test-symbols.ps1。
 ; 本仓库不包含任何预置代码签名证书。
 
-#define MyAppName      "Metasequoia IME 水杉输入法"
-#define MyAppVersion   "0.0.1"
-#define MyAppPublisher "Metasequoia"
+#define MyAppName      "Metasequoia IME 水杉输入法 (zh-ja lite)"
+#define MyAppVersion   "0.11.1"
+#define MyAppPublisher "Metasequoia IME zh-ja lite"
 #define MyAppExeName   "MetasequoiaImeServer.exe"
 #define MySettingsExeName "MetasequoiaImeSettings.exe"
 ; 与 settings_app.cpp / settings_launcher.cpp 的 kQuitSettings 保持一致：WM_APP + 5。
@@ -32,7 +32,7 @@
 #define MyWatchdogName "MetasequoiaImeWatchdog.exe"
 #define MyWatchdogTaskName "Metasequoia IME Watchdog"
 #define MyReplayName   "MetasequoiaImeDictionaryReplay.exe"
-#define MyVersionDirBase "msime_v" + MyAppVersion
+#define MyVersionDirBase "msime_v" + MyAppVersion + "_zhja_lite"
 #define MySourceRoot   "."
 ; TSF DLL 装在系统目录下：CS2 等开启 Trusted Mode 的游戏只放行「位于系统目录且有代码签名」的
 ; 第三方 in-proc DLL，装在 Program Files 的 DLL 连加载都会被拒，输入法在游戏里根本切不出来。
@@ -41,6 +41,8 @@
 #define MyTsfRoot32    "{syswow64}\IME\MetasequoiaIME"
 #ifdef LightPackage
 #define MyOutputSuffix "_light"
+#elifdef OutputSuffix
+#define MyOutputSuffix OutputSuffix
 #else
 #define MyOutputSuffix ""
 #endif
@@ -50,6 +52,8 @@ AppId={{A7C3E91F-4B2D-4E8A-9F1C-6D5E8B0A2C4D}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://github.com/ambitiouskain/msime-windows
+AppSupportURL=https://github.com/ambitiouskain/msime-windows/issues
 DefaultDirName={autopf}\metasequoiaime
 DefaultGroupName={#MyAppName}
 DisableDirPage=yes
@@ -69,7 +73,13 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayName={#MyAppName}
 UninstallDisplayIcon={commonpf64}\metasequoiaime\MetasequoiaIME.ico
-VersionInfoVersion={#MyAppVersion}
+VersionInfoCompany=Metasequoia IME zh-ja lite
+VersionInfoDescription=Metasequoia IME zh-ja lite Setup
+VersionInfoProductName=Metasequoia IME zh-ja lite
+VersionInfoCopyright=Copyright (C) 2026 Metasequoia IME Contributors
+VersionInfoVersion={#MyAppVersion}.0
+VersionInfoProductVersion={#MyAppVersion}.0
+VersionInfoProductTextVersion={#MyAppVersion}.0
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
@@ -88,6 +98,9 @@ Name: "{code:GetDataDir}\helpcodes\custom"
 Name: "{code:GetDataDir}\shuangpin\custom"
 
 [Files]
+; Offline prerequisite is first so temporary extraction does not unpack the dictionary payload.
+Source: "{#MySourceRoot}\prerequisites\vc_redist.x64.exe"; Flags: dontcopy
+
 ; 独立安装应用图标，供 Windows“已安装的应用”列表稳定显示。
 Source: "{#MySourceRoot}\MetasequoiaIME.ico"; \
     DestDir: "{commonpf64}\metasequoiaime"; Flags: ignoreversion
@@ -171,6 +184,20 @@ Source: "{#MySourceRoot}\app_data\config.default.toml"; \
     Flags: ignoreversion uninsneveruninstall
 #endif
 
+[InstallDelete]
+Type: files; Name: "{app}\server\MetasequoiaImeEmojiPanel.exe"
+Type: files; Name: "{app}\server\MetasequoiaImeHandwritingPanel.exe"
+Type: files; Name: "{app}\server\MetasequoiaImeKeyboardPanel.exe"
+Type: files; Name: "{app}\server\assets\audios\start.mp3"
+Type: files; Name: "{app}\server\assets\audios\end.mp3"
+; cpp-pinyin's unused Cantonese dictionary and the settings images of removed panels;
+; only these known product files are removed.
+Type: filesandordirs; Name: "{app}\server\dict\cantonese"
+Type: files; Name: "{code:GetDataDir}\assets\settings\handwriting_board.png"
+Type: files; Name: "{code:GetDataDir}\assets\settings\handwriting_board_light.png"
+Type: files; Name: "{code:GetDataDir}\assets\settings\softkbd.png"
+Type: files; Name: "{code:GetDataDir}\assets\settings\softkbd_light.png"
+
 [Icons]
 Name: "{group}\{#MyAppName}"; \
     Filename: "{commonpf64}\metasequoiaime\server\{#MySettingsExeName}"; \
@@ -205,22 +232,14 @@ const
   DataDirSubfolderName = 'metasequoiaime';
 
   VCRuntimeKey = 'Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64';
-  { 安装器界面本身就是中文（InitializeSetup 在选语言对话框之前跑，拿不到用户选的语言），
-    说明页也统一给简体中文版，省得用户落到英文页上再自己切。}
-  VCRuntimeDownloadUrl =
-    'https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170';
-  { 微软给的「最新受支持 v14 x64 运行库」固定直链。}
-  VCRuntimeDirectUrl = 'https://aka.ms/vc14/vc_redist.x64.exe';
   { 见 VCRuntimeInstalledInView 上方的说明。}
-  VCRuntimeMinMinor = 40;
+  VCRuntimeMinMinor = 44;
 
 var
   VersionDirName: String;
   DataDirValue: String;
   PreviousDataDir: String;
   DataDirPage: TInputDirWizardPage;
-  NetworkPage: TInputOptionWizardPage;
-  CloudCandidatesIndex: Integer;
   UserConfigExistedBeforeInstall: Boolean;
   DataDirAdoptedEmpty: Boolean;
 
@@ -236,15 +255,19 @@ var
 // {sysnative} 对 64 位安装器又不可用。注册表访问没有这个问题，HKLM32 / HKLM64
 // 两个视图都是显式指定的。
 //
-// x64 redist 的安装状态就记在这个键里。要求 14.40 以上：server_exe 里的 exe 都用
-// MSVC 14.40+（VS 2022 17.10 起）编译并导入 msvcp140.dll，这一版起 std::mutex 的
-// 构造函数改成了 constexpr，配上 14.40 之前的 msvcp140.dll 会在第一次加锁时访问冲突，
-// 进程无声闪退（设置页打不开就是这个样子）。装了 2019 / 早期 2022 运行库的机器
+// x64 redist 的安装状态就记在这个键里。本包由 MSVC 14.44 编译，微软要求运行库版本
+// 不低于构建工具链，所以要求 14.44 以上。装了 2019 / 早期 2022 运行库的机器
 // 同样有 Installed=1，所以必须比版本号，不能只看装没装。
 // 32 位 TSF DLL 用的是静态 CRT（windows/CMakeLists.txt 里的
 // CMAKE_MSVC_RUNTIME_LIBRARY），所以不必检查 x86 redist。
 // 注意：Inno Setup 的花括号注释不能嵌套，上面提到的常量会提前闭合 { } 注释，
 // 所以这一段只能用行注释。
+function VCRuntimeVersionSatisfiesMinimum(const Installed, Major, Minor: Cardinal): Boolean;
+begin
+  Result := (Installed = 1) and
+    ((Major > 14) or ((Major = 14) and (Minor >= VCRuntimeMinMinor)));
+end;
+
 function VCRuntimeInstalledInView(RootKey: Integer): Boolean;
 var
   Installed: Cardinal;
@@ -253,10 +276,9 @@ var
 begin
   Result :=
     RegQueryDWordValue(RootKey, VCRuntimeKey, 'Installed', Installed) and
-    (Installed = 1) and
     RegQueryDWordValue(RootKey, VCRuntimeKey, 'Major', Major) and
     RegQueryDWordValue(RootKey, VCRuntimeKey, 'Minor', Minor) and
-    ((Major > 14) or ((Major = 14) and (Minor >= VCRuntimeMinMinor)));
+    VCRuntimeVersionSatisfiesMinimum(Installed, Major, Minor);
 end;
 
 { redist 的安装包是 32 位的，键通常落在 WOW6432Node 下，但较新的版本两个视图都写，
@@ -277,59 +299,45 @@ begin
   Result := Trim(Result);
 end;
 
-procedure OpenDownloadPage(const Url: String);
-var
-  ErrorCode: Integer;
+function VCRuntimeInstallProblem(const Launched: Boolean; const ExitCode: Integer;
+  const Installed: Boolean; var NeedsRestart: Boolean): String;
 begin
-  { 安装器是提权进程，用它拉起的浏览器会以管理员身份运行；和 LaunchInstalledComponents
-    一样交还给原用户。}
-  ShellExecAsOriginalUser(
-    'open', Url, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+  Result := '';
+  if not Launched then
+    Result := '无法启动随包的 Visual C++ x64 运行库安装程序（错误 ' + IntToStr(ExitCode) + '）。'
+  else if (ExitCode = 3010) or (ExitCode = 1641) then
+  begin
+    NeedsRestart := True;
+    Result := 'Visual C++ x64 运行库已安装，需要重启电脑后重新运行本安装程序。';
+  end
+  else if (ExitCode <> 0) and (ExitCode <> 1638) then
+    Result := 'Visual C++ x64 运行库安装失败（错误 ' + IntToStr(ExitCode) + '）。'
+  else if not Installed then
+    Result := '安装后仍未检测到 Visual C++ x64 14.' + IntToStr(VCRuntimeMinMinor) + ' 或更高版本运行库。';
 end;
 
-function InitializeSetup: Boolean;
+function EnsureVCRuntime(var NeedsRestart: Boolean): String;
 var
-  NeedsVCRuntime: Boolean;
-  VCRuntimeVersion: String;
-  Prompt: String;
+  Launched: Boolean;
+  ExitCode: Integer;
 begin
-  Result := True;
-
-  NeedsVCRuntime := not VCRuntimeIsInstalled;
-  { 有版本号却没通过判定，就是装了但太旧，提示里要和「没装」分开说。}
-  VCRuntimeVersion := ReadVCRuntimeVersion;
-  if NeedsVCRuntime then
-    Log('Prerequisite missing or outdated: Visual C++ 2015-2022 Redistributable (x64), found "' +
-      VCRuntimeVersion + '", need 14.' + IntToStr(VCRuntimeMinMinor) + ' or later.')
-  else
-    Log('Visual C++ runtime found: ' + VCRuntimeVersion);
-
-  if not NeedsVCRuntime then
-    exit;
-
-  Prompt := '这台电脑缺少输入法用到的系统组件，或版本过旧：' + #13#10 + #13#10 +
-    '● Visual C++ 2015-2022 可再发行组件包（x64），需要 14.' +
-    IntToStr(VCRuntimeMinMinor) + ' 或更高版本' + #13#10;
-  if VCRuntimeVersion <> '' then
-    Prompt := Prompt +
-      '   当前已安装 ' + VCRuntimeVersion + '，版本过旧，设置页等程序会启动即闪退。' + #13#10
-  else
-    Prompt := Prompt +
-      '   缺少它输入法主程序根本无法启动（提示找不到 VCRUNTIME140.dll 之类）。' + #13#10;
-  Prompt := Prompt +
-    '   直接下载：' + VCRuntimeDirectUrl + #13#10 +
-    '   说明页面：' + VCRuntimeDownloadUrl + #13#10 + #13#10 +
-    '点击「是」直接下载该组件并结束本次安装，装好后重新运行本安装程序；' + #13#10 +
-    '点击「否」继续安装（装完仍需自行补齐该组件，输入法才能正常使用）。';
-
-  { 静默安装（CI、企业批量部署）不该被一个对话框卡住：默认继续，缺什么已经写进日志了。}
-  if
-    SuppressibleMsgBox(Prompt, mbConfirmation, MB_YESNO, IDNO) = IDYES
-  then
+  Result := '';
+  if VCRuntimeIsInstalled then
   begin
-    OpenDownloadPage(VCRuntimeDirectUrl);
-    Result := False;
+    Log('Visual C++ runtime found: ' + ReadVCRuntimeVersion);
+    exit;
   end;
+  Log('Installing bundled Visual C++ x64 runtime; previous version: ' + ReadVCRuntimeVersion);
+  try
+    ExtractTemporaryFile('vc_redist.x64.exe');
+  except
+    Result := '无法解压随包的 Visual C++ x64 运行库：' + GetExceptionMessage;
+    exit;
+  end;
+  Launched := Exec(ExpandConstant('{tmp}\vc_redist.x64.exe'), '/install /quiet /norestart',
+    '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
+  Log('Bundled Visual C++ runtime exit code: ' + IntToStr(ExitCode));
+  Result := VCRuntimeInstallProblem(Launched, ExitCode, VCRuntimeIsInstalled, NeedsRestart);
 end;
 
 { 上一次安装（或历史版本）的数据目录。没有注册表值就是历史默认位置。}
@@ -603,22 +611,7 @@ begin
   DataDirPage.Values[0] := ResolvePreviousDataDir;
   DataDirPage.Buttons[0].OnClick := @DataDirBrowseClick;
 
-#ifndef LightPackage
-  NetworkPage := CreateInputOptionPage(
-    DataDirPage.ID,
-    '联网功能',
-    '选择安装后哪些功能可以联网',
-    '拼音切分、候选排序和词频学习全部在本机完成，不联网。' + #13#10 +
-    '下面这一项是唯一一个装完就会生效的联网功能。AI 联想、候选翻译、语音输入都需要你自己填入 API token 之后才会发出任何请求。' + #13#10#13#10 +
-    '安装后随时可以在「设置 → 输入」里改变这个选择。',
-    False,
-    False
-  );
-  CloudCandidatesIndex := NetworkPage.Add(
-    '启用云候选：输入过程中把当前正在输入的拼写通过 HTTPS 发送给 Google 的 input-tools 服务' +
-    '（inputtools.google.com），换回一条额外候选。已上屏的文本、词库内容和学习到的词频都不会发送。');
-  NetworkPage.Values[CloudCandidatesIndex] := True;
-#endif
+
 end;
 
 #include "cloud_choice.iss"
@@ -626,8 +619,7 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := False;
-  if (NetworkPage <> nil) and (PageID = NetworkPage.ID) then
-    Result := UserConfigExistsBeforeInstall;
+  Result := False;
 end;
 
 procedure LaunchInstalledComponents;
@@ -721,7 +713,12 @@ end;
 { 本进程能直接访问的 TSF 根目录。32 位安装器里不经改写的 System32 会被 WOW64 落到 SysWOW64。}
 function TsfRoot64: String;
 begin
+#if Ver >= EncodeVer(7, 0, 0)
   Result := ApplyPathRedirRulesForCurrentProcess(True, ExpandConstant('{#MyTsfRoot64}'));
+#else
+  { Inno 6 file functions already disable WOW64 redirection in 64-bit install mode. }
+  Result := ExpandConstant('{#MyTsfRoot64}');
+#endif
 end;
 
 function TsfRoot32: String;
@@ -778,7 +775,18 @@ begin
     没有它，Server 就无法判断某一项到底是用户改的还是旧版默认值。}
   Result :=
     (CompareText(FileName, 'config.toml') = 0) or
-    (CompareText(FileName, 'config.base.toml') = 0);
+    (CompareText(FileName, 'config.base.toml') = 0) or
+    (CompareText(FileName, 'config.pre-lite.toml') = 0);
+end;
+
+function IsUserTranslationCache(const FileName: String): Boolean;
+begin
+  { 在线中日译文独立于只读词库保存，覆盖安装和换数据目录时一并保留。}
+  Result :=
+    (CompareText(FileName, 'zhja_online_cache.db') = 0) or
+    (CompareText(FileName, 'zhja_online_cache.db-wal') = 0) or
+    (CompareText(FileName, 'zhja_online_cache.db-shm') = 0) or
+    (CompareText(FileName, 'zhja_online_cache.db-journal') = 0);
 end;
 
 function IsUserTranslationFile(const FileName: String): Boolean;
@@ -819,6 +827,7 @@ begin
   Result :=
     IsUserDatabaseFile(FileName) or
     IsUserStatisticsDatabase(FileName) or
+    IsUserTranslationCache(FileName) or
     IsUserConfigFile(FileName) or
     IsUserTranslationFile(FileName) or
     IsUserSkinDirectory(FileName) or
@@ -836,14 +845,9 @@ begin
     (CompareText(FileName, 'dict_pinyin.dat') = 0) or
     (CompareText(FileName, 'msime.db') = 0) or
     (CompareText(FileName, 'dictionary-manifest.json') = 0) or
-    (CompareText(FileName, 'dict_japanese.dat') = 0) or
-    (CompareText(FileName, 'MOZC_DICTIONARY_LICENSE.txt') = 0) or
     (CompareText(FileName, 'english.db') = 0) or
-    (CompareText(FileName, 'others.db') = 0) or
     (CompareText(FileName, 'sc.lm') = 0) or
     (CompareText(FileName, 'libime-lm-NOTICE.md') = 0) or
-    (CompareText(FileName, 'sentence-model.safetensors') = 0) or
-    (CompareText(FileName, 'chinese-ime-lm-NOTICE.md') = 0) or
     (CompareText(FileName, 'config.default.toml') = 0) or
     (CompareText(FileName, 'helpcodes') = 0) or
     (CompareText(FileName, 'radical') = 0) or
@@ -884,6 +888,11 @@ end;
 function IsRetiredAppDataItem(const FileName: String): Boolean;
 begin
   Result :=
+    (CompareText(FileName, 'dict_japanese.dat') = 0) or
+    (CompareText(FileName, 'MOZC_DICTIONARY_LICENSE.txt') = 0) or
+    (CompareText(FileName, 'others.db') = 0) or
+    (CompareText(FileName, 'sentence-model.safetensors') = 0) or
+    (CompareText(FileName, 'chinese-ime-lm-NOTICE.md') = 0) or
     (CompareText(FileName, 'sentence-model-desktop.safetensors') = 0) or
     (CompareText(FileName, 'html') = 0);
 end;
@@ -896,30 +905,7 @@ end;
 { 0.9.x 把效果档模型随包装在数据目录根下，现在 Server 只认 models\neural-desktop\。根下那份和
   设置页下载的是同一个 model-v1 发布文件，在清理把它当退役文件删掉之前挪过去，升级用户就不用重下
   （下载走 GitHub，不少用户连不上）。校验和对不上、或新位置已有文件时什么都不做，留给清理删。}
-procedure AdoptRetiredDesktopModel(const ExpectedSha256: String);
-var
-  OldPath, NewDir, NewPath: String;
-begin
-  OldPath := AddBackslash(GetDataDir('')) + 'sentence-model-desktop.safetensors';
-  NewDir := AddBackslash(GetDataDir('')) + 'models\neural-desktop';
-  NewPath := AddBackslash(NewDir) + 'sentence-model-desktop.safetensors';
-  if (not FileExists(OldPath)) or FileExists(NewPath) then
-    exit;
-  try
-    if CompareText(GetSHA256OfFile(OldPath), ExpectedSha256) <> 0 then
-    begin
-      Log('Retired desktop model does not match model-v1; leaving it to cleanup.');
-      exit;
-    end;
-  except
-    Log('Cannot hash retired desktop model: ' + GetExceptionMessage);
-    exit;
-  end;
-  if ForceDirectories(NewDir) and RenameFile(OldPath, NewPath) then
-    Log('Moved retired desktop model to ' + NewPath)
-  else
-    Log('Could not move retired desktop model to ' + NewPath);
-end;
+
 
 function InitializeUninstall(): Boolean;
 begin
@@ -978,7 +964,8 @@ begin
   StopProcess('{#MyAppExeName}');
   StopSettingsProcess;
   { 面板通常是 Server 的子进程、随 /T 一起走；Server 若已崩溃它们会变成孤儿，
-    同样占着 server 目录里的 exe，所以显式再收一遍。}
+    同样占着 server 目录里的 exe，所以显式再收一遍。
+    表情和手写面板已停止分发，仍清理升级前旧版本可能留下的进程。}
   StopProcess('{#MyEmojiPanelExeName}');
   StopProcess('{#MyKeyboardPanelExeName}');
   StopProcess('{#MyHandwritingPanelExeName}');
@@ -1104,11 +1091,6 @@ var
 begin
   if (Directory = '') or (not DirExists(Directory)) then
     exit;
-  if OwnsDataDirExclusively(Directory) then
-  begin
-    TryDeleteTree(Directory);
-    exit;
-  end;
   if not DataDirHasMarker(Directory) then
     exit;
 
@@ -1120,7 +1102,7 @@ begin
         if
           (FindRec.Name <> '.') and
           (FindRec.Name <> '..') and
-          (IsPreservedAppDataItem(FindRec.Name) or IsKnownAppDataItem(FindRec.Name))
+          ((not IsPreservedAppDataItem(FindRec.Name)) and IsKnownAppDataItem(FindRec.Name))
         then
         begin
           ItemPath := AddBackslash(Directory) + FindRec.Name;
@@ -1218,7 +1200,7 @@ begin
           (FindRec.Name <> '.') and
           (FindRec.Name <> '..') and
           (not IsPreservedAppDataItem(FindRec.Name)) and
-          (Exclusive or IsKnownAppDataItem(FindRec.Name))
+          IsKnownAppDataItem(FindRec.Name)
         then
         begin
           ItemPath := AddBackslash(AppDataPath) + FindRec.Name;
@@ -1226,8 +1208,6 @@ begin
             DeleteFile(ItemPath)
           else if CompareText(FindRec.Name, 'helpcodes') = 0 then
             CleanHelpcodesExceptCustom(ItemPath)
-          else if Exclusive then
-            TryDeleteTree(ItemPath)
           else
             DeleteKnownAppDataDir(ItemPath, FindRec.Name);
         end;
@@ -1379,7 +1359,8 @@ begin
     '"' + RemoveBackslashUnlessRoot(OldDir) + '" "' + RemoveBackslashUnlessRoot(NewDir) + '" ' +
     'msime_user.db msime_user.db-wal msime_user.db-shm msime_user.db-journal ' +
     'stats.db stats.db-wal stats.db-shm stats.db-journal ' +
-    'config.toml config.base.toml custom_translations.txt /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
+    'zhja_online_cache.db zhja_online_cache.db-wal zhja_online_cache.db-shm zhja_online_cache.db-journal ' +
+    'config.toml config.base.toml config.pre-lite.toml custom_translations.txt /MOVE /R:2 /W:1 /NJH /NJS /NP /NFL /NDL',
     '',
     SW_HIDE,
     ewWaitUntilTerminated,
@@ -1604,6 +1585,10 @@ begin
     exit;
   end;
 
+  Result := EnsureVCRuntime(NeedsRestart);
+  if Result <> '' then
+    exit;
+
   { 先锁定本次目录名，再清理能够释放的旧版本 DLL。}
   VersionDirName := GetVersionDir('');
   StopImeProcesses;
@@ -1622,7 +1607,6 @@ begin
     exit;
   end;
   { 轻量包不清根目录，但新 Server 同样只认 models\neural-desktop\，所以两种包都要挪。}
-  AdoptRetiredDesktopModel('0a6ecba69bf1d39c7eb49549c716477dd6c03fdf05757773e1f50435262fb469');
 #ifdef LightPackage
   { 轻量包不替换词库：只清设置窗口图片资源和 Server/TSF，保留本机 msime.db 等。
     旧版留下的 html（WebView2 页面）也一并清掉。}
@@ -1677,7 +1661,6 @@ begin
     );
 #ifndef LightPackage
     { 偏好写入放在最后：它失败只弹提示，不能挡住上面这些必需步骤。}
-    ApplyNetworkChoiceToUserConfig;
 #endif
   end;
 end;

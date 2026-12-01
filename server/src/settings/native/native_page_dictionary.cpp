@@ -184,7 +184,7 @@ VisualPtr BuildDictionaryPage(PageContext &context)
 
     // .dict-card
     auto cardBody = std::make_shared<Column>(0.0f);
-    auto tabs = std::make_shared<DictTabs>(std::vector<std::wstring>{L"全拼词库", L"五笔词库", L"英文词库"});
+    auto tabs = std::make_shared<DictTabs>(std::vector<std::wstring>{L"中文全拼"});
     cardBody->Add(tabs);
     panel->AddTo(*cardBody);
     auto card = std::make_shared<PageCard>(cardBody, PageCard::Style::DictCard, Thickness{});
@@ -207,29 +207,13 @@ VisualPtr BuildDictionaryPage(PageContext &context)
     auto hans = std::make_shared<Hideable>(hansCard);
     page.AddRaw(hans, 0.0f);
 
-    tabs->SetOnSelect([panel](size_t index) {
-        static const char *const kDictionaries[] = {"quanpin", "wubi", "english"};
-        panel->SetDictionary(kDictionaries[std::min<size_t>(index, 2)]);
-    });
-    std::weak_ptr<DictionaryPanel> weakPanel = panel;
-    panel->SetOnModeChanged([weakPanel, hans, hansTitle]() {
-        auto locked = weakPanel.lock();
-        if (!locked)
-            return;
-        // 纯汉字导入按当前标签页出码；英文词库收不了纯汉字，整块隐藏。
-        hans->SetVisible(locked->Dictionary() != "english");
-        hansTitle->SetText(locked->Dictionary() == "quanpin" ? L"批量导入纯汉字词组(e.g.人名)到拼音词库"
-                                                             : L"批量导入纯汉字词组(e.g.人名)到五笔词库");
-    });
-
+    tabs->SetOnSelect([panel](size_t) { panel->SetDictionary("quanpin"); });
     // .dict-export-section: padding-top 18px, padding-bottom 0.
     auto exportBody = std::make_shared<Column>(0.0f);
     auto exportTitle = MakeTitle(L"导出词库");
     exportTitle->SetMargin({0.0f, 0.0f, 0.0f, 14.0f});
     exportBody->Add(exportTitle);
     exportBody->Add(MakeExportRow(L"导出拼音用户词库", [panel]() { panel->Export("quanpin"); }, 62.0f, true));
-    exportBody->Add(MakeExportRow(L"导出五笔用户词库", [panel]() { panel->Export("wubi"); }, 62.0f, true));
-    exportBody->Add(MakeExportRow(L"导出英文用户词库", [panel]() { panel->Export("english"); }, 62.0f, true));
     page.AddRaw(std::make_shared<PageCard>(exportBody, PageCard::Style::Section, Thickness{24.0f, 18.0f, 24.0f, 0.0f}),
                 18.0f);
 

@@ -5,7 +5,7 @@
 schema_version = 1
 id = "microsoft"
 name = "微软 Microsoft"
-description = "仿 Windows 11 微软拼音：宽候选格、紫色选中条与实心翻页三角"
+description = "仿 Windows 11 微软拼音：宽候选格、蓝色选中条与实心翻页三角"
 
 [candidate_window]
 # 候选框里的翻页箭头：与微软拼音一样默认打开。横排在候选右侧、隔一条分隔线，竖排在最后一行下方、与序号左对齐
@@ -46,15 +46,16 @@ surface = "#2C2C2C"
 border = "#1C1C1C"
 text = "#FFFFFF"
 number = "#CFCFCF"
-accent = "#E183D9"
+# 选中条：Windows 11 默认强调色在深色主题下的填充色（微软拼音同色）。
+accent = "#60CDFF"
 selected = "#383838"
 hover = "#353535"
 show_selected_bar = true
 page_arrow_divider = "#3D3D3D"
-# 单词 Notion Pink，与粉色选中条同一色相；词性 Notion Purple。
-translation = "#E255A1"
-translation_pos = "#9A6DD780"
-translation_separator = "#E255A173"
+# 释义与选中条同一强调蓝，词性与分隔符只降不透明度。
+translation = "#60CDFF"
+translation_pos = "#60CDFF80"
+translation_separator = "#60CDFF73"
 
 [candidate.dark.menu]
 background = "#2C2C2C"
@@ -67,14 +68,15 @@ surface = "#F9F9F9"
 border = "rgba(0, 0, 0, 0.1)"
 text = "#1A1A1A"
 number = "#5F5F5F"
-accent = "#E183D9"
+# 浅色主题下的 Windows 11 默认强调色填充。
+accent = "#005FB8"
 selected = "#EAEAEA"
 hover = "#F0F0F0"
 show_selected_bar = true
 page_arrow_divider = "#E0E0E0"
-translation = "#AD1A72"
-translation_pos = "#6940A580"
-translation_separator = "#AD1A7273"
+translation = "#005FB8"
+translation_pos = "#005FB880"
+translation_separator = "#005FB873"
 
 [candidate.light.menu]
 background = "#F9F9F9"
@@ -82,7 +84,7 @@ border = "rgba(0, 0, 0, 0.1)"
 text = "#1A1A1A"
 hover = "#EAEAEA"
 
-# 工具栏沿用 Fluent 的配色，只有拖拽条跟候选框选中条同为粉紫色。
+# 工具栏沿用 Fluent 的配色，只有拖拽条跟候选框选中条同为强调蓝。
 [toolbar]
 corner_radius_dip = 8
 icon_corner_radius_dip = 6
@@ -93,7 +95,7 @@ border = "rgba(255, 255, 255, 0.15)"
 icon = "#FFFFFF"
 hover = "rgba(255, 255, 255, 0.10)"
 divider = "rgba(255, 255, 255, 0.15)"
-handle = "#E183D9"
+handle = "#60CDFF"
 
 [toolbar.light]
 background = "#FFFFFF"
@@ -101,4 +103,4 @@ border = "rgba(0, 0, 0, 0.12)"
 icon = "#1A1A1A"
 hover = "rgba(0, 0, 0, 0.08)"
 divider = "rgba(0, 0, 0, 0.12)"
-handle = "#E183D9"
+handle = "#005FB8"

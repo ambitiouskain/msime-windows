@@ -1,30 +1,29 @@
 // 任务队列与任务线程：Task 定义、WorkerThread 的分发循环，以及各个 Enqueue* 入口。
-#include "ipc/event_listener_internal.h"
-#include <Windows.h>
-#include <string>
-#include <cstdint>
-#include <utility>
-#include "ipc.h"
-#include "ipc/selection_replay_guard.h"
-#include "ipc/async_request_origin.h"
-#include "ipc/candidate_ui_owner.h"
-#include "ipc/input_key_policy.h"
+#include "config/ime_config.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
-#include "utils/common_utils.h"
-#include "utils/serial_task_runner.h"
-#include <utf8.h>
-#include "global/globals.h"
 #include "engine/user_dictionary/user_dictionary_journal.h"
-#include "mixed/date_time_candidates.h"
-#include "window/caret_state_indicator_policy.h"
 #include "english/english_ime.h"
-#include "config/ime_config.h"
-#include "window/window_hook.h"
-#include "session/session_factory.h"
+#include "global/globals.h"
+#include "ipc.h"
+#include "ipc/async_request_origin.h"
+#include "ipc/candidate_ui_owner.h"
+#include "ipc/date_time_candidates.h"
+#include "ipc/event_listener_internal.h"
+#include "ipc/input_key_policy.h"
+#include "ipc/selection_replay_guard.h"
 #include "log/candidate_diag_log.h"
 #include "log/ftb_diag_log.h"
-#include "voice-input/voice_input_service.h"
+#include "session/session_factory.h"
+#include "utils/common_utils.h"
+#include "utils/serial_task_runner.h"
+#include "window/caret_state_indicator_policy.h"
+#include "window/window_hook.h"
+#include <Windows.h>
+#include <cstdint>
+#include <string>
+#include <utf8.h>
+#include <utility>
 
 using namespace event_listener_detail;
 
@@ -145,7 +144,6 @@ struct Task
     std::vector<EnglishIme::TranslationResult> translation_results;
     uint64_t translation_generation = 0;
     bool translation_merge = false;
-    MixedCandidates::Result mixed_result;
     std::string mixed_input;
     uint64_t mixed_generation = 0;
     std::string session_pinyin;
@@ -204,6 +202,20 @@ bool ConsumeTopCommitPendingHide(uint64_t client_id, uint64_t activation_epoch)
     --g_topCommitPendingHides;
     return GetTickCount64() - g_topCommitLastPushMs <= kTopCommitHideSuppressMs;
 }
+
+namespace
+{
+// A suspension or another client's activation clears a composition its client may still be
+// showing. Keep the spelling so that client's next key can take it back.
+void RememberCompositionClearedByActivation()
+{
+    const auto &composition = GlobalIme::composition;
+    if (!composition.creating_word.active)
+    {
+        g_lost_composition.remember(g_composition_owner_client, composition.raw_input_with_cases);
+    }
+}
+} // namespace
 
 void WorkerThread()
 {
@@ -406,29 +418,9 @@ void WorkerThread()
             break;
         }
 
-        case TaskType::ApplyCloudCandidate: {
-            ApplyCloudCandidate(task.cloud_candidate, task.cloud_pinyin, task.cloud_generation, task.online_query);
-            break;
-        }
-
-        case TaskType::ApplyAiCandidate: {
-            ApplyAiCandidate(task.ai_candidate, task.ai_identity, task.ai_generation, task.online_query);
-            break;
-        }
-
-        case TaskType::ApplyEnglishCandidates: {
-            ApplyEnglishCandidates(std::move(task.english_candidates), task.english_input, task.english_generation);
-            break;
-        }
-
         case TaskType::ApplyCandidateTranslations: {
             ApplyCandidateTranslations(std::move(task.translation_results), task.translation_generation,
                                        task.translation_merge);
-            break;
-        }
-
-        case TaskType::ApplyMixedCandidates: {
-            ApplyMixedCandidates(std::move(task.mixed_result), task.mixed_input, task.mixed_generation);
             break;
         }
 
@@ -449,7 +441,6 @@ void WorkerThread()
         case TaskType::ClientActivated: {
             CAND_DIAG_LOGF(L"client activated client={} epoch={} hwnd_present={}", task.client_id,
                            task.activation_epoch, ::global_hwnd != nullptr);
-            VoiceInput::SetImeActive(true);
             PostHideCaretState();
             // Activation replaces all composition/candidate state from the
             // previous focus session. A terminal TIP activation also makes
@@ -468,6 +459,7 @@ void WorkerThread()
             {
                 g_deferred_client_activation.store(true, std::memory_order_release);
             }
+            RememberCompositionClearedByActivation();
             ClearState();
 
             // Show the incoming client's own mode now rather than the outgoing
@@ -488,7 +480,6 @@ void WorkerThread()
 
         case TaskType::ClientDeactivated: {
             CAND_DIAG_LOGF(L"client deactivated client={} epoch={}", task.client_id, task.activation_epoch);
-            VoiceInput::SetImeActive(false);
             PostHideCaretState();
             // Unlike a route-only suspension, terminal TIP deactivation means
             // the user switched to another input method. Forget the previous
@@ -496,6 +487,8 @@ void WorkerThread()
             // instead of restoring the mode used before deactivation.
             g_authoritative_cn_mode = -1;
             g_force_global_ime_sync = true;
+            // The TIP itself is going away and takes its composition with it.
+            g_lost_composition.forget();
             // Supersede any activation still waiting for the window, otherwise
             // the replay would resurrect a toolbar the user just switched away
             // from. Without a window the flag is already false, so only the
@@ -517,6 +510,7 @@ void WorkerThread()
             // still own thread focus. It clears candidates just like terminal
             // deactivation, but never changes floating-toolbar visibility.
             PostMessage(::global_hwnd, WM_HIDE_MAIN_WINDOW, 0, 0);
+            RememberCompositionClearedByActivation();
             ClearState();
             break;
         }
@@ -850,7 +844,7 @@ void WorkerThread()
         }
 
         case TaskType::ApplyRescoredOrder: {
-            ApplyRescoredOrder();
+            ;
             break;
         }
         }
@@ -876,84 +870,8 @@ void EnqueueTask(TaskType type, const FanyImeNamedpipeData &pipeData, uint64_t a
     pipe_queueCv.notify_one();
 }
 
-void EnqueueCloudCandidate(const std::string &candidate, const std::string &pinyin, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindCloudRequestOrigin(pinyin, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-    {
-        return;
-    }
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyCloudCandidate;
-        task.cloud_candidate = candidate;
-        task.cloud_pinyin = pinyin;
-        task.cloud_generation = generation;
-        task.online_query = origin.engine_query;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
-        taskQueue.push(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
 // 后台线程算完了一批整句重排。它不知道自己算的是不是当前这次输入——那要在任务线程上、拿着
 // g_inputSession 才判断得了——所以这里只负责把「去看一眼」排进队列，判断留给 ApplyRescoredOrder。
-void EnqueueRescoredCandidates()
-{
-    {
-        std::lock_guard lock(queueMutex);
-        if (rescoreApplyQueued)
-            return;
-        rescoreApplyQueued = true;
-        Task task;
-        task.type = TaskType::ApplyRescoredOrder;
-        taskQueue.push(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueAiCandidate(const std::string &candidate, const std::string &identity, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindAiRequestOrigin(identity, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-        return;
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyAiCandidate;
-        task.ai_candidate = candidate;
-        task.ai_identity = identity;
-        task.ai_generation = generation;
-        task.online_query = origin.engine_query;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
-        taskQueue.push(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueEnglishCandidates(std::vector<WordItem> candidates, const std::string &input, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindEnglishRequestOrigin(input, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-    {
-        return;
-    }
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyEnglishCandidates;
-        task.english_candidates = std::move(candidates);
-        task.english_input = input;
-        task.english_generation = generation;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
-        taskQueue.push(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
 
 void EnqueueCandidateTranslations(std::vector<EnglishIme::TranslationResult> results, uint64_t generation, bool merge)
 {
@@ -964,27 +882,6 @@ void EnqueueCandidateTranslations(std::vector<EnglishIme::TranslationResult> res
         task.translation_results = std::move(results);
         task.translation_generation = generation;
         task.translation_merge = merge;
-        taskQueue.push(std::move(task));
-    }
-    pipe_queueCv.notify_one();
-}
-
-void EnqueueMixedCandidates(MixedCandidates::Result result, const std::string &input, uint64_t generation)
-{
-    const AsyncRequestOrigin origin = FindMixedRequestOrigin(input, generation);
-    if (origin.client_id == 0 || origin.activation_epoch == 0)
-    {
-        return;
-    }
-    {
-        std::lock_guard lock(queueMutex);
-        Task task;
-        task.type = TaskType::ApplyMixedCandidates;
-        task.mixed_result = std::move(result);
-        task.mixed_input = input;
-        task.mixed_generation = generation;
-        task.client_id = origin.client_id;
-        task.activation_epoch = origin.activation_epoch;
         taskQueue.push(std::move(task));
     }
     pipe_queueCv.notify_one();

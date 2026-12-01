@@ -10,8 +10,8 @@
 #include "skin/candidate_skin_catalog.h"
 #include "utils/common_utils.h"
 #include "utils/window_utils.h"
-#include "window/small_windows.h"
 #include "window/floating_toolbar_skin.h"
+#include "window/small_windows.h"
 
 #include "msimeui/Controls.h"
 #include "msimeui/DeviceResources.h"
@@ -44,6 +44,10 @@ D2D1_COLOR_F ColorFromRgb(UINT rgb, float alpha = 1.0f)
 
 // Same reserve as the candidate card shadow: about 2σ of the shadow below,
 // biased to the lower right like the shadow is.
+// The toolbar redraws only on state changes; its rendering caches go once it has been
+// still this long. ID 1 on this HWND is msimeui's caret timer, 4 and 10-14 belong to the host.
+constexpr UINT_PTR kToolbarIdleTrimTimerId = 0x0A13;
+constexpr UINT kToolbarIdleTrimDelayMs = 5000;
 constexpr float kShadowPadLeft = 16.0f;
 constexpr float kShadowPadTop = 14.0f;
 constexpr float kShadowPadRight = 32.0f;
@@ -76,7 +80,6 @@ constexpr ToolbarIcon kIconPuncEn = {0xF110, L","};
 constexpr ToolbarIcon kIconPuncCn = {0xF111, L"。"};
 constexpr ToolbarIcon kIconSimplified = {0xE88D, L"简"};
 constexpr ToolbarIcon kIconTraditional = {0xE88C, L"繁"};
-constexpr ToolbarIcon kIconEmoji = {0xE76E, L"表"};
 constexpr ToolbarIcon kIconKeyboard = {0xE765, L"键"};
 constexpr ToolbarIcon kIconSettings = {0xE713, L"设"};
 
@@ -525,13 +528,8 @@ void FloatingToolbarPresenter::RebuildScene()
             SetConfiguredCharacterSet(next);
         });
     }
-    if (items.emoji)
-    {
-        addGlyph(kIconEmoji, []() { OpenEmojiPanelApplication(); });
-    }
     if (items.screen_keyboard)
     {
-        addGlyph(kIconKeyboard, []() { OpenKeyboardPanelApplication(); });
     }
     if (items.settings)
     {
@@ -786,6 +784,7 @@ void FloatingToolbarPresenter::Present()
         return;
     }
     impl_->resources.Present();
+    SetTimer(hwnd_, kToolbarIdleTrimTimerId, kToolbarIdleTrimDelayMs, nullptr);
 }
 
 void FloatingToolbarPresenter::SetOpacity(float opacity)
@@ -812,6 +811,14 @@ bool FloatingToolbarPresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM
     switch (message)
     {
     case WM_ERASEBKGND:
+        return true;
+    case WM_TIMER:
+        if (wParam != kToolbarIdleTrimTimerId)
+        {
+            return false;
+        }
+        KillTimer(hwnd_, kToolbarIdleTrimTimerId);
+        impl_->resources.TrimMemory();
         return true;
     case WM_PAINT: {
         PAINTSTRUCT ps{};

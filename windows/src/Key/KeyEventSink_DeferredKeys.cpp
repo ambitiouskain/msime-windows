@@ -791,8 +791,45 @@ bool CMetasequoiaIME::_QueueDeferredPreservedKey(_In_ ITfContext *pContext, REFG
     return true;
 }
 
+void CMetasequoiaIME::_ArmCompositionResume(_In_ ITfContext *pContext, WCHAR wch, const _KEYSTROKE_STATE &keyState,
+                                            bool isEaten)
+{
+    if (_resumableRaw.empty())
+    {
+        return;
+    }
+    // Whatever this key is, a kept spelling only ever resumes on the very next one.
+    const std::wstring raw = _resumableRaw;
+    const ULONGLONG keptAt = _resumableTick;
+    bool sameDocument = false;
+    ITfDocumentMgr *documentMgr = nullptr;
+    if (_pResumableDocMgr && pContext && SUCCEEDED(pContext->GetDocumentMgr(&documentMgr)) && documentMgr)
+    {
+        sameDocument = _IsSameComObject(documentMgr, _pResumableDocMgr);
+        documentMgr->Release();
+    }
+    _ForgetResumableSpelling();
+    if (!isEaten || keyState.Function != FUNCTION_INPUT || wch < L'a' || wch > L'z' || !sameDocument ||
+        GetTickCount64() - keptAt > RESUMABLE_SPELLING_TTL_MS || _IsComposing() || !_pCompositionProcessorEngine ||
+        _pCompositionProcessorEngine->GetVirtualKeyLength() != 0 || !_deferredKeyDowns.empty() ||
+        _hasDeferredKeyInFlight || raw.size() + 1 > MAX_PINYIN_LENGTH)
+    {
+        return;
+    }
+    _resumePendingRaw = raw;
+    // Keys typed behind this one classify against the composition it produces.
+    _EnsureDeferredKeyProjection();
+    _deferredProjectedRawInput = raw;
+    _deferredProjectedInputLength = raw.size();
+    _deferredProjectedCaret = raw.size();
+    DebugTsfIssue47(L"composition-resume-armed", FANY_IME_NO_REQUEST_ID, 0, wch, keyState.Category, keyState.Function,
+                    1, FALSE, raw.size(), S_OK);
+}
+
 void CMetasequoiaIME::_ClearDeferredKeyDowns()
 {
+    // A resume belongs to the key it was armed for; a dropped key takes it along.
+    _resumePendingRaw.clear();
     const size_t queuedCount = _deferredKeyDowns.size();
     const bool hadInFlight = _hasDeferredKeyInFlight;
     const uint64_t inFlightToken = _deferredKeyReplayToken;

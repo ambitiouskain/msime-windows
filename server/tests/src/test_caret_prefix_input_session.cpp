@@ -4,10 +4,10 @@
 // 接入契约），PRD AC9 要求单测 CI 可跑，因此按 server 测试框架移植一份等价实现；
 // 两侧语义以引擎侧为准，这里只消费 set_caret / recompute_candidates / prefix_end /
 // pending_suffix 这些公开访问器。
-#include "tests/includes/test_framework.h"
-#include "tests/includes/test_utf8_path.h"
 #include "engine/core/input_session.h"
 #include "engine/shuangpin/shuangpin_profile.h"
+#include "tests/includes/test_framework.h"
+#include "tests/includes/test_utf8_path.h"
 
 #include <sqlite3.h>
 #include <windows.h>
@@ -142,12 +142,6 @@ std::vector<std::string> QuanpinCandidateWordsFor(const std::string &typed, cons
     return CandidateWords(session);
 }
 
-std::vector<std::string> ShuangpinCandidateWordsFor(const std::string &typed, const metasequoia::RuntimePaths &paths)
-{
-    metasequoia::InputSession session(SchemeType::Shuangpin, GetMicrosoftShuangpinProfile(), paths);
-    TypeText(session, typed);
-    return CandidateWords(session);
-}
 } // namespace
 
 // R2/R3/R7：音节内 caret 向下取整到最后一个完整单元边界，候选等于独立键入该前缀的
@@ -280,80 +274,9 @@ TEST_CASE(CaretPrefixSuffixKeepsTheTypedCasing)
 
 // R9：五笔等无单元模型（segment_raw_boundaries 为空）的方案，caret 移动不量化、
 // 候选零变化，维持整串解码的现状。
-TEST_CASE(CaretPrefixLeavesSchemesWithoutUnitModelUntouched)
-{
-    const auto directory = CreateCaretPrefixFixture();
-    const auto paths = FixturePaths(directory);
-
-    {
-        metasequoia::InputSession session(SchemeType::Wubi, 0, true, true, false, paths);
-        TypeText(session, "aaaa");
-        REQUIRE(session.has_composition());
-        REQUIRE(CandidateWordIndex(session, "工") < session.candidates().size());
-        const auto native = CandidateWords(session);
-
-        for (const std::size_t caret : {std::size_t{0}, std::size_t{2}})
-        {
-            session.set_caret(caret);
-            session.recompute_candidates();
-            REQUIRE(SameCandidateWords(session, native));
-            REQUIRE_EQ(session.prefix_end(), std::size_t{4});
-            REQUIRE(session.pending_suffix().empty());
-        }
-    }
-
-    std::filesystem::remove_all(directory);
-}
 
 // 双拼贪心配对（engine spec #187）：nihkb; → {0,2,4,6}、nihcb; → {0,2,3,5,6}，
 // caret 落在段中间时同样 floor 到完整段边界；首单元内侧向上取整到首单元末尾。
-TEST_CASE(CaretPrefixFloorsInsideShuangpinGreedyUnits)
-{
-    const auto directory = CreateCaretPrefixFixture();
-    const auto paths = FixturePaths(directory);
-
-    {
-        metasequoia::InputSession session(SchemeType::Shuangpin, GetMicrosoftShuangpinProfile(), paths);
-        TypeText(session, "nihkb;");
-        REQUIRE(CandidateWordIndex(session, "你好") < session.candidates().size());
-        REQUIRE_EQ(session.prefix_end(), std::size_t{6});
-        REQUIRE(session.pending_suffix().empty());
-
-        session.set_caret(1);
-        session.recompute_candidates();
-        REQUIRE_EQ(session.prefix_end(), std::size_t{2});
-        REQUIRE_EQ(session.pending_suffix(), std::string("hkb;"));
-        REQUIRE(SameCandidateWords(session, ShuangpinCandidateWordsFor("ni", paths)));
-
-        session.set_caret(3);
-        session.recompute_candidates();
-        REQUIRE_EQ(session.prefix_end(), std::size_t{2});
-        REQUIRE_EQ(session.pending_suffix(), std::string("hkb;"));
-        REQUIRE(SameCandidateWords(session, ShuangpinCandidateWordsFor("ni", paths)));
-
-        session.set_caret(5);
-        session.recompute_candidates();
-        REQUIRE_EQ(session.prefix_end(), std::size_t{4});
-        REQUIRE_EQ(session.pending_suffix(), std::string("b;"));
-        REQUIRE(CandidateWordIndex(session, "你好") < session.candidates().size());
-        REQUIRE(SameCandidateWords(session, ShuangpinCandidateWordsFor("nihk", paths)));
-
-        session.set_caret(6);
-        session.recompute_candidates();
-        REQUIRE_EQ(session.prefix_end(), std::size_t{6});
-        REQUIRE(!session.candidates().empty());
-
-        session.handle_command(metasequoia::Command::Cancel);
-        TypeText(session, "nihcb;");
-        session.set_caret(4);
-        session.recompute_candidates();
-        REQUIRE_EQ(session.prefix_end(), std::size_t{3});
-        REQUIRE_EQ(session.pending_suffix(), std::string("cb;"));
-        REQUIRE(SameCandidateWords(session, ShuangpinCandidateWordsFor("nih", paths)));
-    }
-
-    std::filesystem::remove_all(directory);
-}
 
 // R5 前缀选词结算序列（Server ProcessSelectionKey 对会话的确切调用序）：advance 消
 // 耗的正是前缀本身、剩余 raw 就是后缀；结算把光标复位为 nullopt 后，后缀按全新整串

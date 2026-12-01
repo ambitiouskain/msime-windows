@@ -19,9 +19,16 @@ unsigned autocorrect_types_from_request(const QueryRequest &request)
 } // namespace
 
 QuanpinEngine::QuanpinEngine(metasequoia::RuntimePaths paths)
-    : dictionary_({}, paths),
-      helpcodes_(HelpcodeUtils::load_helpcode_keymap(paths.resources, HelpcodeUtils::selected_helpcode_schema()))
+    : dictionary_({}, paths), helpcode_resources_(paths.resources)
 {
+}
+
+const HelpcodeUtils::Keymap *QuanpinEngine::helpcode_keymap()
+{
+    if (!helpcodes_)
+        helpcodes_ =
+            HelpcodeUtils::load_helpcode_keymap(helpcode_resources_, HelpcodeUtils::selected_helpcode_schema());
+    return helpcodes_.get();
 }
 
 QuanpinEngine::~QuanpinEngine() = default;
@@ -60,7 +67,7 @@ std::vector<WordItem> QuanpinEngine::query(const QueryRequest &request)
         const std::string help_codes = request.raw_input.substr(request.raw_input.size() - 2, 2);
         const auto base_candidates = dictionary_.query(base_raw_input, base_segmentation,
                                                        autocorrect_types_from_request(request), request.fuzzy_pinyin);
-        return HelpcodeUtils::filter_candidates_with_double_helpcodes(base_candidates, help_codes, helpcodes_.get());
+        return HelpcodeUtils::filter_candidates_with_double_helpcodes(base_candidates, help_codes, helpcode_keymap());
     }
 
     if (helpcode_length == 1)
@@ -72,7 +79,7 @@ std::vector<WordItem> QuanpinEngine::query(const QueryRequest &request)
         const std::string help_code = request.raw_input.substr(request.raw_input.size() - 1, 1);
         const auto base_candidates = dictionary_.query(base_raw_input, base_segmentation,
                                                        autocorrect_types_from_request(request), request.fuzzy_pinyin);
-        return HelpcodeUtils::reorder_candidates_with_single_helpcode(base_candidates, help_code, helpcodes_.get());
+        return HelpcodeUtils::reorder_candidates_with_single_helpcode(base_candidates, help_code, helpcode_keymap());
     }
 
     return dictionary_.query(request.raw_input, request.segmentation, autocorrect_types_from_request(request),

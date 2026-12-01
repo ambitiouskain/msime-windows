@@ -1,24 +1,23 @@
 #pragma once
-#include "../core/runtime_paths.h"
-#include "../core/pinyin_decoder.h"
-#include "../core/data_path.h"
 #include "../contracts/assets/assets.h"
+#include "../core/data_path.h"
+#include "../core/pinyin_decoder.h"
+#include "../core/runtime_paths.h"
 
 #include "../common/cache.h"
+#include "../core/fuzzy_pinyin_options.h"
 #include "../core/key_event.h"
-#include "../core/word_item.h"
 #include "../core/sentence_association_options.h"
-#include "../neural/neural_decoder.h"
-#include "lattice_rerank.h"
-#include "quanpin_query.h"
+#include "../core/word_item.h"
 #include "engine/ngram/language_model.h"
 #include "engine/ngram/octagram/octagram_gram.h"
-#include "../core/fuzzy_pinyin_options.h"
+#include "quanpin_query.h"
+#include "word_lattice.h"
+#include <optional>
 #include <sqlite3.h>
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <optional>
 
 // Result of the autocorrect k-best search for one query: the primary corrected
 // segmentation plus the ranked alternative readings. Purely a function of
@@ -220,8 +219,6 @@ class QuanpinDictionary
     // 缺文件时对应的整句候选不出，不影响其它候选。对应开关第一次生效时才载入，
     // 关着的那档不占内存。快速档随安装包在资源目录；高精度档按需下载，路径由
     // set_sentence_association 下发，未下载时为空。
-    neural::LazySentenceModel neural_desktop_model_;
-    neural::LazySentenceModel neural_keyboard_model_;
     // 整句候选来源与去重补位选项，默认全关；由 set_sentence_association 随请求更新。
     SentenceAssociationOptions sentence_association_;
     // 词格跨度查询带的模糊音规则，由 query 随请求更新，变化时清缓存（整句与裁决都按它算）。

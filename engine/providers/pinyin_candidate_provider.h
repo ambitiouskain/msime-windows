@@ -1,8 +1,8 @@
 #pragma once
 
-#include "candidate_provider.h"
 #include "../quanpin/engine.h"
-#include "../shuangpin/engine.h"
+#include "../shuangpin/shuangpin_profile.h"
+#include "candidate_provider.h"
 
 class PinyinCandidateProvider : public ICandidateProvider
 {
@@ -29,11 +29,8 @@ class PinyinCandidateProvider : public ICandidateProvider
     void set_helpcode_keymap(HelpcodeUtils::SharedKeymap table)
     {
         quanpin_engine_.set_helpcode_keymap(table);
-        shuangpin_engine_.set_helpcode_keymap(std::move(table));
     }
 
   private:
-    const ShuangpinProfile shuangpin_profile_;
     QuanpinEngine quanpin_engine_;
-    ShuangpinEngine shuangpin_engine_;
 };

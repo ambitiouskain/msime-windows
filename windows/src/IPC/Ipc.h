@@ -1,8 +1,7 @@
 #pragma once
 
-#include "KeyEventSendResult.h"
 #include "CapsLockPunctuationPolicy.h"
-#include "VoiceCompositionPipe.h"
+#include "KeyEventSendResult.h"
 #include <Windows.h>
 #include <atomic>
 #include <cstddef>
@@ -10,13 +9,13 @@
 #include <string>
 #include <vector>
 
-#include "../../../engine/contracts/windows_ipc.h"
 #include "../../../engine/contracts/direct_helpcode.h"
 #include "../../../engine/contracts/enumeration_comma.h"
 #include "../../../engine/contracts/mid_sentence_helpcode.h"
-#include "../../../engine/contracts/v_mode_input.h"
 #include "../../../engine/contracts/temporary_japanese_input.h"
 #include "../../../engine/contracts/trilingual_input.h"
+#include "../../../engine/contracts/v_mode_input.h"
+#include "../../../engine/contracts/windows_ipc.h"
 
 int InitIpc();
 int InitNamedpipe();

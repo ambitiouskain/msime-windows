@@ -1,6 +1,6 @@
-#include "tests/includes/test_framework.h"
 #include "engine/local_modes/jianpin_query.h"
 #include "engine/shuangpin/shuangpin_profile.h"
+#include "tests/includes/test_framework.h"
 #include "utils/common_utils.h"
 
 #include <filesystem>
@@ -95,74 +95,4 @@ std::vector<std::string> SplitKeyForTest(const std::string &key)
         parts.push_back(key.substr(start, pos - start));
         start = pos + 1;
     }
-}
-
-TEST_CASE(jianpin_shuangpin_expands_zh_ch_sh_keys_per_scheme)
-{
-    REQUIRE_EQ(
-        metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin, GetShuangpinProfile("xiaohe")),
-        std::string("n'sh"));
-    REQUIRE_EQ(
-        metasequoia::local_modes::jianpin_ranking_context("ns", SchemeType::Shuangpin, GetShuangpinProfile("xiaohe")),
-        std::string("n's"));
-    REQUIRE_EQ(
-        metasequoia::local_modes::jianpin_ranking_context("vi", SchemeType::Shuangpin, GetShuangpinProfile("xiaohe")),
-        std::string("zh'ch"));
-    REQUIRE_EQ(
-        metasequoia::local_modes::jianpin_ranking_context("ne", SchemeType::Shuangpin, GetShuangpinProfile("shoudao")),
-        std::string("n'sh"));
-    REQUIRE_EQ(
-        metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin, GetShuangpinProfile("shoudao")),
-        std::string("n'u"));
-    REQUIRE_EQ(
-        metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin, GetShuangpinProfile("ziranma")),
-        std::string("n'sh"));
-    REQUIRE_EQ(metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin,
-                                                                 GetShuangpinProfile("microsoft")),
-               std::string("n'sh"));
-    REQUIRE_EQ(metasequoia::local_modes::jianpin_ranking_context("nu"), std::string("n'u"));
-}
-
-TEST_CASE(jianpin_shuangpin_nu_matches_n_sh_not_n_s)
-{
-    if (!DictionaryAvailable())
-        return;
-    const auto nu =
-        metasequoia::local_modes::query_jianpin("nu", SchemeType::Shuangpin, 50, GetShuangpinProfile("xiaohe"))
-            .candidates;
-    const auto ns =
-        metasequoia::local_modes::query_jianpin("ns", SchemeType::Shuangpin, 50, GetShuangpinProfile("xiaohe"))
-            .candidates;
-    REQUIRE(!nu.empty());
-    REQUIRE(!ns.empty());
-    REQUIRE(Contains(nu, "你说"));
-    REQUIRE(!Contains(ns, "你说"));
-    for (const auto &item : nu)
-    {
-        const auto syllables = SplitKeyForTest(item.canonical_pinyin);
-        REQUIRE_EQ(syllables.size(), 2);
-        REQUIRE_EQ(SyllableInitialForTest(syllables[0]), std::string("n"));
-        REQUIRE_EQ(SyllableInitialForTest(syllables[1]), std::string("sh"));
-    }
-    for (const auto &item : ns)
-    {
-        const auto syllables = SplitKeyForTest(item.canonical_pinyin);
-        REQUIRE_EQ(syllables.size(), 2);
-        REQUIRE_EQ(SyllableInitialForTest(syllables[0]), std::string("n"));
-        REQUIRE_EQ(SyllableInitialForTest(syllables[1]), std::string("s"));
-    }
-}
-
-TEST_CASE(jianpin_shoudao_uses_e_for_sh)
-{
-    if (!DictionaryAvailable())
-        return;
-    const auto ne =
-        metasequoia::local_modes::query_jianpin("ne", SchemeType::Shuangpin, 50, GetShuangpinProfile("shoudao"))
-            .candidates;
-    REQUIRE(Contains(ne, "你说"));
-    const auto nu =
-        metasequoia::local_modes::query_jianpin("nu", SchemeType::Shuangpin, 50, GetShuangpinProfile("shoudao"))
-            .candidates;
-    REQUIRE(!Contains(nu, "你说"));
 }

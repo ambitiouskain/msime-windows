@@ -1,4 +1,4 @@
-# 用本机自签名测试证书给 Inno Setup 编译出来的安装包签名。
+﻿# 用本机自签名测试证书给 Inno Setup 编译出来的安装包签名。
 # 与 Sign-PackageBinaries-Local.ps1 共用同一张本机测试证书。
 # 每台机器各自生成证书，本仓库不包含任何预置证书或指纹。
 #
@@ -13,6 +13,7 @@
 # 传 -Light 时签名 Output\MetasequoiaIME_Setup_v*_light.exe。
 
 param(
+    [switch]$ExistingCertificateOnly,
     [switch]$Light
 )
 
@@ -75,6 +76,7 @@ function Add-CertificateTrust {
         Write-Host '证书已在本机受信任存储中，跳过信任步骤。'
         return
     }
+    if ($ExistingCertificateOnly) { throw "Existing certificate must already be trusted; no trust changes were made." }
     if (-not (Test-Administrator)) {
         Write-Warning @"
 证书还没进本机受信任存储，而写入它需要管理员权限：$($missing -join '、')
@@ -105,6 +107,7 @@ function Initialize-LocalTestCertificate {
         Write-Host '已有本机测试证书，跳过创建。'
     }
     else {
+        if ($ExistingCertificateOnly) { throw "Existing signing certificate with private key not found; refusing to create one." }
         # -Type CodeSigningCert 负责代码签名 EKU；Exportable 是为了以后能导出公钥给测试机。
         $certificate = New-SelfSignedCertificate `
             -Type CodeSigningCert `
@@ -132,8 +135,8 @@ function Test-SignedByLocalTestCertificate {
     if (-not $signature.SignerCertificate) {
         return $false
     }
-    # 不看 Status：测试证书没装进受信任根时链校验必然失败，但文件确实已由它签过名。
-    return $signature.SignerCertificate.Thumbprint.Replace(' ', '') -ieq $script:thumbprint
+    return $signature.Status -eq 'Valid' -and
+        $signature.SignerCertificate.Thumbprint.Replace(' ', '') -ieq $script:thumbprint
 }
 
 function Invoke-Sign {
@@ -147,6 +150,7 @@ function Invoke-Sign {
 
     & $script:signTool verify /pa /v $LiteralPath
     if ($LASTEXITCODE -ne 0) {
+        if ($ExistingCertificateOnly) { throw "Installer signature verification failed: $LiteralPath" }
         Write-Warning "已签名但链校验失败（测试证书尚未被本机信任）：$LiteralPath"
     }
 }
@@ -161,7 +165,7 @@ if ($issContent -notmatch '(?m)^#define\s+MyAppVersion\s+"(?<version>[^"]+)"') {
 }
 $version = $Matches.version
 
-$suffix = if ($Light) { '_light' } else { '' }
+$suffix = if ($Light) { '_light' } else { '-zhja-lite-fix6-x64-LOCAL-SIGNED' }
 $installerPath = Join-Path $PSScriptRoot "Output\MetasequoiaIME_Setup_v$version$suffix.exe"
 if (-not (Test-Path -LiteralPath $installerPath -PathType Leaf)) {
     throw "安装文件不存在，请先用 Inno Setup 编译 msime_setup.iss：$installerPath"

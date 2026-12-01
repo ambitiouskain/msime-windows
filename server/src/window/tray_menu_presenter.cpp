@@ -6,9 +6,8 @@
 #include "log/ftb_diag_log.h"
 #include "settings/settings_launcher.h"
 #include "utils/window_utils.h"
-#include "voice-input/voice_input_service.h"
-#include "window/small_windows.h"
 #include "window/ime_windows.h"
+#include "window/small_windows.h"
 #include "window/tray_menu_placement.h"
 
 #include "msimeui/Controls.h"
@@ -50,8 +49,6 @@ struct SchemeChoice
 
 constexpr SchemeChoice kSchemeChoices[] = {
     {"quanpin", L"全拼"},
-    {"shuangpin", L"双拼"},
-    {"wubi", L"五笔"},
 };
 
 const char kSvgInputScheme[] =
@@ -74,25 +71,6 @@ const char kSvgToolbar[] =
             <rect x="3" y="6" width="18" height="12" rx="3" stroke="currentColor" stroke-width="1.8" />
             <circle cx="7.5" cy="12" r="1.4" fill="currentColor" />
             <path d="M11 12H13M16 12H18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-          </svg>)";
-
-const char kSvgEmoji[] =
-    R"(<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path fill-rule="evenodd" clip-rule="evenodd"
-              d="M12 21C16.9706 21 21 16.9706 21 12C21 7.02944 16.9706 3 12 3C7.02944 3 3 7.02944 3 12C3 16.9706 7.02944 21 12 21Z"
-              stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-            <path
-              d="M15.6364 13.625C14.9091 14.8371 13.4546 15.625 12 15.625C10.5455 15.625 9.09092 14.8371 8.36365 13.625"
-              stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M9.01 10H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-            <path d="M15.01 10H15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>)";
-
-const char kSvgHandwriting[] =
-    R"(<svg viewBox="0 -960 960 960" xmlns="http://www.w3.org/2000/svg">
-            <path
-              d="M140 0q-24.54 0-42.27-17.54Q80-35.08 80-60q0-24.54 17.73-42.27Q115.46-120 140-120h680q24.54 0 42.27 17.54Q880-84.92 880-60q0 24.54-17.73 42.27Q844.54 0 820 0H140Zm100-303.46h49.46l332-331.39-25.15-25.53-24.92-24.54-331.39 332v49.46Zm-60 23.84v-83.76q0-7.23 2.42-13.77 2.43-6.54 8.04-12.16l437.93-436.92q8.69-8.69 19.73-13.15 11.03-4.46 22.8-4.46 12.16 0 23.12 4.46t20.27 13.77l48.07 48.69q9.31 8.69 13.46 19.84 4.16 11.16 4.16 23.31 0 11.16-4.16 22.19-4.15 11.04-13.46 20.35L325.46-254.31q-5.62 5.62-12.15 8.23-6.54 2.62-13.77 2.62h-83.38q-15.47 0-25.81-10.35Q180-264.15 180-279.62Zm540.38-454.76-49.46-49.46 49.46 49.46Zm-98.92 99.53-25.15-25.53-24.92-24.54 50.07 50.07Z"
-              fill="currentColor" />
           </svg>)";
 
 const char kSvgKeyboard[] =
@@ -187,7 +165,9 @@ bool TrayMenuPresenter::Bind(HWND hwnd)
     impl_->window = std::make_unique<msimeui::Window>(L"metasequoiaime_windows", L"menu", 1, 1);
     impl_->window->AdoptExistingHwnd(hwnd);
     impl_->window->SetStealFocusOnClick(false);
-    bound_ = impl_->resources.EnsureForComposition(hwnd);
+    // The menu opens rarely; its composition target is created by PlaceAndShow and released
+    // again in Hide, so a closed menu holds no swap chain.
+    bound_ = impl_->resources.EnsureFactories();
     ApplyTheme();
     return bound_;
 }
@@ -280,13 +260,6 @@ void TrayMenuPresenter::RebuildScene()
             fn();
         };
     };
-    addItem(L"表情/符号面板", kSvgEmoji, false)->SetOnClick(launch(OpenEmojiPanelApplication));
-    addItem(L"手写识别板", kSvgHandwriting, false)->SetOnClick(launch(OpenHandwritingPanelApplication));
-    addItem(L"屏幕键盘", kSvgKeyboard, false)->SetOnClick(launch(OpenKeyboardPanelApplication));
-    addItem(L"语音输入", kSvgVoice, false)->SetOnClick([this]() {
-        Hide();
-        VoiceInput::ToggleRecording();
-    });
     addItem(L"设置", kSvgSettings, false)->SetOnClick(launch(OpenSettingsApplication));
     addItem(L"关于", kSvgAbout, false)->SetOnClick(launch(OpenSettingsAboutApplication));
 
@@ -515,6 +488,10 @@ void TrayMenuPresenter::Hide()
         return;
     }
     ShowWindow(hwnd_, SW_HIDE);
+    if (impl_)
+    {
+        impl_->resources.DiscardTarget();
+    }
 }
 
 void TrayMenuPresenter::Present()
@@ -568,7 +545,11 @@ bool TrayMenuPresenter::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam
     case WM_PAINT: {
         PAINTSTRUCT ps{};
         BeginPaint(hwnd_, &ps);
-        Present();
+        // The cloaked startup show paints too; a closed menu has nothing to draw.
+        if (openToUser_)
+        {
+            Present();
+        }
         EndPaint(hwnd_, &ps);
         return true;
     }

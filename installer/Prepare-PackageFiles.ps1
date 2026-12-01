@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$TargetVersion = '0.0.1',
     [string]$RepoRoot = (Split-Path -Parent $PSScriptRoot),
@@ -17,10 +17,7 @@ param(
     # 词格打分用的语言模型不随词库发布下发，而是由 scripts/build-language-model.ps1
     # 从钉住的上游语料现场转换到这个目录。
     [string]$LanguageModelDirectory = 'language-model',
-    # 神经整句速度档模型（chinese-ime-lm 的 safetensors）从这个目录下发，与 sc.lm 同为资源根下的
-    # 只读文件。缺文件时引擎静默不出神经整句，但打包仍然必须带上，故这里断言存在。效果档模型
-    # 不随包分发，由设置页按需下载到 <数据目录>\models\neural-desktop\。
-    [string]$NeuralModelDirectory = 'neural-model',
+    [string]$PrerequisiteDirectory = 'prerequisites',
     # THIRD_PARTY_NOTICES.txt used to sit next to the tip's sources. In the consolidated repository
     # the notice covers the whole product and lives at the root, one level above windows/, so where
     # to read it is no longer answered by where the tip is.
@@ -52,6 +49,11 @@ function Copy-DirectoryContents {
 
 function Reset-Directory {
     param([Parameter(Mandatory)][string]$LiteralPath)
+    $resolvedTarget = [IO.Path]::GetFullPath($LiteralPath)
+    $allowedRoot = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\') + '\'
+    if (-not $resolvedTarget.StartsWith($allowedRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to reset a directory outside installer staging: $resolvedTarget"
+    }
     if (Test-Path -LiteralPath $LiteralPath) {
         Remove-Item -LiteralPath $LiteralPath -Recurse -Force
     }
@@ -82,25 +84,31 @@ $thirdPartyNotices = Join-Path $RepoRoot (Join-Path $NoticesDirectory 'THIRD_PAR
 $license = Join-Path $RepoRoot 'LICENSE'
 $dictionaryDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\msime.db')
 $dictionaryManifest = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\dictionary-manifest.json')
-$japaneseModel = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\dict_japanese.dat')
-$japaneseModelLicense = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'source\mozc_dictionary_oss\README.txt')
-$englishDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\english.db')
-$othersDb = Join-Path $RepoRoot (Join-Path $DictionaryDirectory 'out\others.db')
+$zhjaDb = Join-Path $RepoRoot 'localization\english.db'
+$zhjaLock = Join-Path $RepoRoot 'localization\lock.json'
 $languageModel = Join-Path $RepoRoot (Join-Path $LanguageModelDirectory 'sc.lm')
 $languageModelNotice = Join-Path $RepoRoot (Join-Path $LanguageModelDirectory 'NOTICE.md')
-$neuralModelKeyboard = Join-Path $RepoRoot (Join-Path $NeuralModelDirectory 'sentence-model.safetensors')
-$neuralModelNotice = Join-Path $RepoRoot (Join-Path $NeuralModelDirectory 'NOTICE.md')
+$vcRuntimeSource = Join-Path $RepoRoot (Join-Path $PrerequisiteDirectory 'vc_redist.x64.exe')
+$vcRuntimeLockPath = Join-Path $RepoRoot (Join-Path $PrerequisiteDirectory 'lock.json')
 
 Assert-PathExists -LiteralPath $RepoRoot -Description '源码仓库根目录'
 Assert-PathExists -LiteralPath $serverRelease -Description 'Server Release 输出目录'
 Assert-PathExists -LiteralPath $dictionaryReplayRelease -Description '用户词库回放程序 Release EXE'
+foreach ($requiredProgram in @('MetasequoiaImeSettings', 'MetasequoiaImeWatchdog')) {
+    Assert-PathExists -LiteralPath (Join-Path $serverRelease ($requiredProgram + '.exe')) -Description $requiredProgram
+}
 Assert-PathExists -LiteralPath $tsf32Release -Description '32 位 TSF Release DLL'
 Assert-PathExists -LiteralPath $tsf64Release -Description '64 位 TSF Release DLL'
 Assert-PathExists -LiteralPath $tsf32Pdb -Description '32 位 TSF Release PDB'
 Assert-PathExists -LiteralPath $tsf64Pdb -Description '64 位 TSF Release PDB'
+# Ignore retired panel outputs left in an incremental build directory.
+$retiredPanelNames = @('MetasequoiaImeEmojiPanel', 'MetasequoiaImeHandwritingPanel', 'MetasequoiaImeKeyboardPanel')
 $serverExecutables = @(
     Get-ChildItem -LiteralPath $serverRelease -Recurse -File -Filter '*.exe' |
-        Where-Object { $_.BaseName -notlike '*Tests' -and $_.BaseName -notlike 'test_*' }
+        Where-Object {
+            $_.BaseName -notlike '*Tests' -and $_.BaseName -notlike 'test_*' -and
+            $_.BaseName -notin $retiredPanelNames
+        }
 )
 $missingServerPdb = @(
     $serverExecutables |
@@ -119,6 +127,13 @@ Assert-PathExists -LiteralPath $thirdPartyNotices -Description '第三方声明 
 Assert-PathExists -LiteralPath $license -Description '许可证 LICENSE'
 Assert-PathExists -LiteralPath $settingsAssets -Description '设置窗口图片资源目录'
 Assert-PathExists -LiteralPath $defaultSkinsSource -Description '内置皮肤设置清单 skins\default'
+Assert-PathExists -LiteralPath $vcRuntimeSource -Description 'VC++ runtime prerequisite'
+Assert-PathExists -LiteralPath $vcRuntimeLockPath -Description 'VC++ runtime prerequisite lock'
+$vcRuntimeLock = Get-Content -LiteralPath $vcRuntimeLockPath -Raw | ConvertFrom-Json
+if ($vcRuntimeLock.schema_version -ne 1 -or $vcRuntimeLock.file -ne 'vc_redist.x64.exe' -or
+    (Get-FileHash -LiteralPath $vcRuntimeSource -Algorithm SHA256).Hash.ToLowerInvariant() -ne $vcRuntimeLock.sha256) {
+    throw 'VC++ runtime prerequisite does not match prerequisites/lock.json.'
+}
 
 if (-not $Light) {
     Assert-PathExists -LiteralPath $factoryConfig -Description '出厂配置 default_config\config.default.toml'
@@ -127,28 +142,41 @@ if (-not $Light) {
     Assert-PathExists -LiteralPath $helpcodeSource -Description '辅助码目录'
     Assert-PathExists -LiteralPath $radicalTable -Description 'U 模式部件拆字表 decomposition.txt'
     Assert-PathExists -LiteralPath $dictionaryDb -Description '词库数据库 msime.db'
-    Assert-PathExists -LiteralPath $japaneseModel -Description '日语整句模型 dict_japanese.dat'
-    Assert-PathExists -LiteralPath $japaneseModelLicense -Description 'Mozc 日语词典授权声明'
-    Assert-PathExists -LiteralPath $englishDb -Description '英文词库数据库 english.db'
+    # This fork must never fall back to the upstream English glossary. Validate the exact
+    # reviewed Chinese-to-Japanese database before resetting any previous staging tree.
+    Assert-PathExists -LiteralPath $zhjaDb -Description '本地中日词库 localization\english.db'
+    Assert-PathExists -LiteralPath $zhjaLock -Description '本地中日词库 localization\lock.json'
     python -c @"
-import sqlite3, sys
-cols = list(sqlite3.connect(sys.argv[1]).execute('PRAGMA table_info(english_words)'))
-names = {row[1] for row in cols}
-pk = [row[1] for row in cols if row[5] > 0]
-if 'weight' not in names or pk != ['word', 'display']:
-    raise SystemExit('english.db schema is stale; rebuild with weight and PRIMARY KEY(word, display)')
-"@ $englishDb
+import hashlib, json, sqlite3, sys
+from pathlib import Path
+path, lock_path = map(Path, sys.argv[1:])
+lock = json.loads(lock_path.read_text(encoding='utf-8'))
+if lock.get('schema_version') != 1 or lock.get('file') != path.name:
+    raise SystemExit('Unsupported localized glossary lock')
+with path.open('rb') as stream:
+    actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+if actual != lock['sha256']:
+    raise SystemExit('Localized glossary SHA256 does not match localization/lock.json')
+with sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True) as db:
+    if db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+        raise SystemExit('Localized glossary failed SQLite integrity_check')
+    columns = list(db.execute('PRAGMA table_info(zh_en_glosses)'))
+    if {row[1] for row in columns} != {'chinese', 'english_gloss'} or [row[1] for row in columns if row[5]] != ['chinese']:
+        raise SystemExit('Localized glossary must have an indexed Chinese-to-Japanese table')
+    rows = db.execute('SELECT COUNT(*) FROM zh_en_glosses').fetchone()[0]
+    if rows <= 0 or rows != lock['zh_en_glosses_rows']:
+        raise SystemExit('Localized glossary row count does not match localization/lock.json')
+print(f'Chinese-to-Japanese glossary verified: {rows} rows, SHA256 {actual}')
+"@ $zhjaDb $zhjaLock
     if ($LASTEXITCODE -ne 0) {
-        throw "英文词库数据库 schema 检查失败：$englishDb"
+        throw "本地中日词库校验失败：$zhjaDb"
     }
-    Assert-PathExists -LiteralPath $othersDb -Description '杂项数据库 others.db'
+    $zhjaHash = (Get-FileHash -LiteralPath $zhjaDb -Algorithm SHA256).Hash
     # 摘要校验留在 build-language-model.ps1 里：它既有 lock.json 又刚生成完文件。
     # 这里只确认文件在，与 msime.db 一样 —— 词库的摘要也是由 product_lock.py 校验的。
     Assert-PathExists -LiteralPath $languageModel `
         -Description '词格整句语言模型 sc.lm（用 scripts\build-language-model.ps1 生成）'
     Assert-PathExists -LiteralPath $languageModelNotice -Description 'libime 语言模型授权声明 NOTICE.md'
-    Assert-PathExists -LiteralPath $neuralModelKeyboard -Description '神经整句模型 sentence-model.safetensors'
-    Assert-PathExists -LiteralPath $neuralModelNotice -Description 'chinese-ime-lm 授权声明 NOTICE.md'
 }
 
 $targetAppData = Join-Path $PSScriptRoot 'app_data'
@@ -174,22 +202,19 @@ else {
     if (Test-Path -LiteralPath $dictionaryManifest) {
         Copy-Item -LiteralPath $dictionaryManifest -Destination (Join-Path $targetAppData 'dictionary-manifest.json') -Force
     }
-    Copy-Item -LiteralPath $japaneseModel -Destination (Join-Path $targetAppData 'dict_japanese.dat') -Force
-    Copy-Item -LiteralPath $japaneseModelLicense -Destination (Join-Path $targetAppData 'MOZC_DICTIONARY_LICENSE.txt') -Force
-    Copy-Item -LiteralPath $englishDb -Destination (Join-Path $targetAppData 'english.db') -Force
-    Copy-Item -LiteralPath $othersDb -Destination (Join-Path $targetAppData 'others.db') -Force
+    # Localized fork: preserve the original checked dictionary package for all other resources,
+    # then replace only the glossary database with the indexed Chinese->Japanese version.
+    Copy-Item -LiteralPath $zhjaDb -Destination (Join-Path $targetAppData 'english.db') -Force
+    if ((Get-FileHash -LiteralPath (Join-Path $targetAppData 'english.db') -Algorithm SHA256).Hash -ne $zhjaHash) {
+        throw '本地中日词库在暂存时发生变化。'
+    }
+    Write-Host 'Using verified localized Chinese-to-Japanese SQLite glossary.'
     # sc.lm 落在资源目录根下，与 msime.db 同级：engine/contracts/assets 的清单就是这么
     # 声明这个资源的路径的，引擎按该清单里的文件名去找。
     Copy-Item -LiteralPath $languageModel -Destination (Join-Path $targetAppData 'sc.lm') -Force
     # 模型数据是 LGPL-2.1-or-later 的第三方作品，声明必须跟着二进制到用户磁盘上，
     # 理由同下面 rime-ice 那段。
     Copy-Item -LiteralPath $languageModelNotice -Destination (Join-Path $targetAppData 'libime-lm-NOTICE.md') -Force
-    # 神经整句速度档模型与 sc.lm 一样落在资源目录根下，文件名由 engine/contracts/assets 清单声明。
-    # 缺文件时引擎静默不出神经整句候选（shared_sentence_model 返回 nullptr），不影响其它候选。
-    Copy-Item -LiteralPath $neuralModelKeyboard -Destination (Join-Path $targetAppData 'sentence-model.safetensors') -Force
-    # 权重是 Apache-2.0 的第三方作品，授权声明必须随二进制到用户磁盘上。
-    Copy-Item -LiteralPath $neuralModelNotice -Destination (Join-Path $targetAppData 'chinese-ime-lm-NOTICE.md') -Force
-
     $defaultConfigPath = Join-Path $targetAppData 'config.default.toml'
     # 出厂配置来自本仓库的 default_config，不依赖本机是否已安装输入法。
     # 安装脚本用 onlyifdoesntexist 生成用户 config.toml，升级不会覆盖已有方案/主题。
@@ -204,10 +229,7 @@ else {
     if ($defaultConfig -match '(?m)^diagnostic_log\s*=\s*true\s*$') {
         throw '出厂配置不应默认打开 diagnostic_log。'
     }
-    if ($defaultConfig -notmatch '(?m)^settings_window_linger\s*=\s*"off"\s*$') {
-        throw '出厂配置的 appearance.settings_window_linger 必须是 off（关闭后立即退出）。'
-    }
-    foreach ($sentenceSwitch in @('sentence_wordlattice', 'sentence_google', 'sentence_neural_keyboard')) {
+    foreach ($sentenceSwitch in @('sentence_wordlattice', 'sentence_google')) {
         if ($defaultConfig -notmatch "(?m)^$sentenceSwitch\s*=\s*true\s*$") {
             throw "出厂配置的 association.$sentenceSwitch 必须默认开启。"
         }
@@ -225,10 +247,7 @@ else {
     Reset-Directory -LiteralPath $targetHelpcodes
     Copy-DirectoryContents -Source $helpcodeSource -Destination $targetHelpcodes
 
-    # U 模式的拆字表落在数据目录的 radical\ 下，路径由 engine/contracts/assets 清单声明。
-    $targetRadical = Join-Path $targetAppData 'radical'
-    Reset-Directory -LiteralPath $targetRadical
-    Copy-Item -LiteralPath $radicalTable -Destination (Join-Path $targetRadical 'decomposition.txt') -Force
+
 }
 
 # 轻量模式不清空 app_data，旧版本留下的 html\（WebView2 页面）要在这里删掉，免得被打进包里。
@@ -295,10 +314,31 @@ if ($bundledSkinIds.Count -eq 0) {
 [IO.File]::WriteAllLines($bundledSkinsManifest, $manifestLines, [Text.UTF8Encoding]::new($false))
 Write-Host "随包皮肤：$($bundledSkinIds -join ', ')"
 
+$targetPrerequisites = Join-Path $PSScriptRoot 'prerequisites'
+Reset-Directory -LiteralPath $targetPrerequisites
+Copy-Item -LiteralPath $vcRuntimeSource -Destination $targetPrerequisites -Force
+if ((Get-FileHash -LiteralPath (Join-Path $targetPrerequisites 'vc_redist.x64.exe') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $vcRuntimeLock.sha256) {
+    throw 'VC++ runtime prerequisite changed during staging.'
+}
+
 # Server Release 输出整体复制，但测试程序及其 PDB 绝不能进入安装包。
 # 带 -IncludeSymbols 时其他 PDB 保留在对应 EXE 旁边，方便安装后直接进行崩溃分析。
 Reset-Directory -LiteralPath $targetServer
-Copy-DirectoryContents -Source $serverRelease -Destination $targetServer
+$retainedPrograms = @('MetasequoiaImeServer', 'MetasequoiaImeWatchdog', 'MetasequoiaImeSettings', 'MetasequoiaImeDictionaryReplay')
+Get-ChildItem -LiteralPath $serverRelease -File | Where-Object {
+    ($_.Extension -eq '.dll') -or ($_.BaseName -in $retainedPrograms -and $_.Extension -in @('.exe', '.pdb'))
+} | Copy-Item -Destination $targetServer -Force
+# cpp-pinyin: only the Mandarin dictionary is read; a stale dict\cantonese stays out of the package.
+foreach ($assetDirectory in @('dict\mandarin', 'assets\opencc')) {
+    $sourceDirectory = Join-Path $serverRelease $assetDirectory
+    if (Test-Path -LiteralPath $sourceDirectory) {
+        Copy-DirectoryContents -Source $sourceDirectory -Destination (Join-Path $targetServer $assetDirectory)
+    }
+}
+# Removed panels must not re-enter the package through stale incremental build outputs.
+Get-ChildItem -LiteralPath $targetServer -Recurse -File |
+    Where-Object { $_.BaseName -in $retiredPanelNames -and $_.Extension -in @('.exe', '.pdb') } |
+    Remove-Item -Force
 Get-ChildItem -LiteralPath $targetServer -Recurse -File -Filter '*Tests.exe' |
     Remove-Item -Force
 Get-ChildItem -LiteralPath $targetServer -Recurse -File -Filter 'test_*.exe' |

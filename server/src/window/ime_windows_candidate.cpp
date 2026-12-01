@@ -1,26 +1,25 @@
 // 候选窗宿主的窗口过程：显示 / 隐藏 / 移动消息与去重、隐藏宽限、DPI 变化、状态切换转发、
 // 配置同步定时器，以及候选上的鼠标动作。
-#include "window/ime_windows_internal.h"
-#include "global/globals.h"
 #include "config/ime_config.h"
-#include "ipc/ipc.h"
-#include "ime_windows.h"
-#include "window/candidate_presenter.h"
-#include "window/floating_toolbar_presenter.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
+#include "global/globals.h"
+#include "ime_windows.h"
+#include "ipc/event_listener.h"
+#include "ipc/ipc.h"
+#include "log/candidate_diag_log.h"
+#include "utils/ime_utils.h"
+#include "utils/window_utils.h"
+#include "window/candidate_presenter.h"
+#include "window/floating_toolbar_presenter.h"
+#include "window/ime_windows_internal.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <fmt/xchar.h>
 #include <memory>
 #include <string>
-#include <fmt/xchar.h>
-#include "utils/window_utils.h"
-#include "ipc/event_listener.h"
-#include "utils/ime_utils.h"
-#include "log/candidate_diag_log.h"
-#include "voice-input/voice_input_service.h"
 
 using namespace ime_windows_detail;
 
@@ -470,7 +469,6 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const std::string previous_punctuation_lock = GetConfiguredPunctuationLock();
             const bool previous_tsf_diagnostic_log = GetConfiguredTsfDiagnosticLogEnabled();
             const bool previous_statistics_enabled = GetConfiguredStatisticsEnabled();
-            const bool previous_ai_assistant_enabled = GetConfiguredAiAssistant().enabled;
             const std::wstring previous_mid_sentence_helpcode = FormatMidSentenceHelpcodeWorkerPayload();
             const std::wstring previous_mid_sentence_helpcode_semicolon =
                 FormatMidSentenceHelpcodeSemicolonWorkerPayload();
@@ -491,7 +489,6 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
             const int previous_preedit_font_size = GetConfiguredCandidateWindowPreeditFontSize();
             const std::string previous_cand_text_color = GetConfiguredCandidateTextColor();
             const auto previous_temporary_japanese_policy = FanyNamedPipe::TemporaryJapanesePolicy();
-            const VoiceInputConfig previous_voice_input = GetConfiguredVoiceInput();
             if (ReloadImeConfigIfChanged())
             {
                 FanyNamedPipe::EnqueueApplyCandidatePageSizeTask();
@@ -656,11 +653,7 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                         Global::DataFromServerMsgTypeToTsfWorkerThread::StatisticsEnabledChanged,
                         GetConfiguredStatisticsEnabled() ? L"1" : L"0");
                 }
-                if (previous_ai_assistant_enabled != GetConfiguredAiAssistant().enabled)
                 {
-                    BroadcastToTsfWorkerThreadViaNamedpipe(
-                        Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged,
-                        GetConfiguredAiAssistant().enabled ? L"1" : L"0");
                 }
                 if (previous_mid_sentence_helpcode != FormatMidSentenceHelpcodeWorkerPayload())
                 {
@@ -696,15 +689,6 @@ LRESULT CALLBACK WndProcCandWindow(HWND hwnd, UINT message, WPARAM wParam, LPARA
                     BroadcastToTsfWorkerThreadViaNamedpipe(
                         Global::DataFromServerMsgTypeToTsfWorkerThread::EndHelpcodeTriggersChanged,
                         FormatEndHelpcodeTriggersWorkerPayload());
-                }
-                const VoiceInputConfig &voice_input = GetConfiguredVoiceInput();
-                if (previous_voice_input.enabled != voice_input.enabled ||
-                    previous_voice_input.hotkey_ralt != voice_input.hotkey_ralt ||
-                    previous_voice_input.hotkey_ctrl_f9 != voice_input.hotkey_ctrl_f9 ||
-                    previous_voice_input.hotkey_ctrl_win != voice_input.hotkey_ctrl_win ||
-                    previous_voice_input.hotkey_rctrl_ralt != voice_input.hotkey_rctrl_ralt)
-                {
-                    VoiceInput::RefreshKeyboardHook();
                 }
             }
             FanyNamedPipe::EnqueueEnsureInputSessionMatchesConfigTask();

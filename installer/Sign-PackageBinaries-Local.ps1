@@ -1,3 +1,6 @@
+﻿[CmdletBinding()]
+param([switch]$ExistingCertificateOnly)
+
 # 用本机自签名测试证书给安装文件（server_exe\ 与 tsf_dll\）里的 EXE/DLL 签名。
 # 每台机器各自生成证书，本仓库不包含任何预置证书或指纹。
 #
@@ -72,6 +75,7 @@ function Add-CertificateTrust {
         Write-Host '证书已在本机受信任存储中，跳过信任步骤。'
         return
     }
+    if ($ExistingCertificateOnly) { throw "Existing certificate is not already trusted; no trust changes were made." }
     if (-not (Test-Administrator)) {
         Write-Warning @"
 证书还没进本机受信任存储，而写入它需要管理员权限：$($missing -join '、')
@@ -102,6 +106,7 @@ function Initialize-LocalTestCertificate {
         Write-Host '已有本机测试证书，跳过创建。'
     }
     else {
+        if ($ExistingCertificateOnly) { throw "Existing local signing certificate with private key not found; refusing to create one." }
         # -Type CodeSigningCert 负责代码签名 EKU；Exportable 是为了以后能导出公钥给测试机。
         $certificate = New-SelfSignedCertificate `
             -Type CodeSigningCert `
@@ -129,8 +134,8 @@ function Test-SignedByLocalTestCertificate {
     if (-not $signature.SignerCertificate) {
         return $false
     }
-    # 不看 Status：测试证书没装进受信任根时链校验必然失败，但文件确实已由它签过名。
-    return $signature.SignerCertificate.Thumbprint.Replace(' ', '') -ieq $script:thumbprint
+    return $signature.Status -eq 'Valid' -and
+        $signature.SignerCertificate.Thumbprint.Replace(' ', '') -ieq $script:thumbprint
 }
 
 function Invoke-Sign {
@@ -144,6 +149,7 @@ function Invoke-Sign {
 
     & $script:signTool verify /pa /v $LiteralPath
     if ($LASTEXITCODE -ne 0) {
+        if ($ExistingCertificateOnly) { throw "Signed payload verification failed: $LiteralPath" }
         Write-Warning "已签名但链校验失败（测试证书尚未被本机信任）：$LiteralPath"
     }
 }

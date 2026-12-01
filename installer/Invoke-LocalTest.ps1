@@ -50,6 +50,7 @@ try {
     Push-Location (Join-Path $repoRoot 'server')
     try { & $serverCompile -Reconfigure:$Reconfigure } finally { Pop-Location }
 
+    & (Join-Path $repoRoot 'scripts\fetch-prerequisites.ps1')
 
     # 轻量包不带任何数据文件，所以只有完整包需要语言模型。脚本是幂等的：摘要对得上时
     # 直接返回，不重下也不重转，因此这里无条件调用不会让日常 test.ps1 变慢。首次运行
@@ -63,8 +64,6 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "安装 pypinyin 依赖失败（$LASTEXITCODE）" }
         python (Join-Path $repoRoot 'scripts\build-dictionary.py') --if-stale
         if ($LASTEXITCODE -ne 0) { throw "从 msime-dictionary 构建词库失败（$LASTEXITCODE）" }
-        # 神经整句模型：从 chinese-ime-lm Release 下载。幂等脚本，摘要对上时直接返回。
-        & (Join-Path $repoRoot 'scripts\download-neural-model.ps1')
     }
 
     & (Join-Path $PSScriptRoot 'Prepare-PackageFiles.ps1') -Light:$Light -IncludeSymbols:$IncludeSymbols `

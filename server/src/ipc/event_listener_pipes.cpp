@@ -1,24 +1,23 @@
 // 命名管道服务端：各管道的监听线程、主管道客户端的握手与事件路由，以及关停时唤醒监听。
-#include "ipc/event_listener_internal.h"
-#include <Windows.h>
-#include <namedpipeapi.h>
-#include <string>
-#include <chrono>
-#include <cstring>
-#include <cstdint>
-#include <iterator>
-#include <thread>
-#include "ipc.h"
-#include "ipc/focus_session_policy.h"
+#include "config/ime_config.h"
 #include "defines/defines.h"
 #include "defines/globals.h"
 #include "fmt/xchar.h"
 #include "global/globals.h"
-#include "config/ime_config.h"
-#include "window/window_hook.h"
+#include "ipc.h"
+#include "ipc/event_listener_internal.h"
+#include "ipc/focus_session_policy.h"
 #include "log/candidate_diag_log.h"
-#include "statistics/stats_pipe.h"
+#include "window/window_hook.h"
+#include <Windows.h>
+#include <chrono>
+#include <cstdint>
+#include <cstring>
 #include <cwchar>
+#include <iterator>
+#include <namedpipeapi.h>
+#include <string>
+#include <thread>
 
 using namespace event_listener_detail;
 
@@ -334,8 +333,6 @@ void WakeNamedPipeListenersForShutdown()
     // The statistics listener blocks in ConnectNamedPipe on a PIPE_WAIT
     // instance just like the others, but its name carries the session id.
     // Without this wake a Server that never saw a statistics client would hang
-    // in stats_pipe_listener.join() forever.
-    WakePipeListener(MsimeStats::BuildStatsPipeName(MsimeStats::CurrentStatsSessionId()).c_str());
 }
 } // namespace event_listener_detail
 
@@ -911,9 +908,6 @@ void RegisteredPipeMonitorThread(HANDLE clientPipe, UINT pipeRole, uint64_t hand
             SendToTsfWorkerThreadClientViaNamedpipe(
                 hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::StatisticsEnabledChanged,
                 GetConfiguredStatisticsEnabled() ? L"1" : L"0");
-            SendToTsfWorkerThreadClientViaNamedpipe(
-                hello.client_id, Global::DataFromServerMsgTypeToTsfWorkerThread::AiContextUploadChanged,
-                GetConfiguredAiAssistant().enabled ? L"1" : L"0");
         }
     }
 

@@ -1,12 +1,12 @@
 #include "ai_translation.h"
 
-#include "ai/chat_completions.h"
-#include "ai/chat_request_params.h"
+#include "cloud/chat_completions.h"
+#include "cloud/chat_request_params.h"
 #include "translation_gloss.h"
-#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cctype>
 #include <exception>
+#include <nlohmann/json.hpp>
 #include <string>
 
 namespace
@@ -162,13 +162,15 @@ std::vector<std::string> ParseTranslations(const std::string &content, size_t ex
 
 Config FromConfiguredTranslation(const TranslationConfig &config)
 {
-    return {config.ai.provider, CloudTranslation::TrimSecret(config.ai.endpoint),
-            CloudTranslation::TrimSecret(config.ai.token), CloudTranslation::TrimSecret(config.ai.model)};
+    return {"selfhost", CloudTranslation::TrimSecret(config.selfhost.endpoint),
+            CloudTranslation::TrimSecret(config.selfhost.api_key), CloudTranslation::TrimSecret(config.selfhost.model)};
 }
 
 bool IsUsableConfig(const Config &config)
 {
-    return config.provider != "jev" && CloudTranslation::IsUsableSecret(config.token) && !config.model.empty() &&
+    const bool local_model = config.provider == "selfhost";
+    return config.provider != "jev" && (local_model || CloudTranslation::IsUsableSecret(config.token)) &&
+           !config.model.empty() &&
            (config.endpoint.rfind("https://", 0) == 0 || config.endpoint.rfind("http://", 0) == 0);
 }
 

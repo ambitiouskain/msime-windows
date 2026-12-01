@@ -1,10 +1,9 @@
-#include "input_session.h"
 #include "../common/helpcode_utils.h"
 #include "../quanpin/quanpin_query.h"
 #include "../quanpin/quanpin_utils.h"
 #include "../shuangpin/shuangpin_query.h"
 #include "../shuangpin/shuangpin_utils.h"
-#include "../japanese/romaji_converter.h"
+#include "input_session.h"
 #include <algorithm>
 #include <cctype>
 
@@ -704,7 +703,7 @@ bool InputSession::is_all_complete_pure_pinyin() const
     }
     if (is_japanese())
     {
-        return japanese::ConvertRomaji(request().raw_input).complete;
+        return false;
     }
     if (is_shuangpin())
     {

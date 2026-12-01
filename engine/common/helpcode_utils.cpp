@@ -158,6 +158,34 @@ SharedKeymap load_helpcode_keymap(const std::filesystem::path &resources, const 
         file = custom_schema_file(resources, stem);
     else
         throw std::invalid_argument("Unknown helpcode schema");
+
+    // The engine and the Server session ask for the same table independently; a table holds a
+    // few MB of small strings, so sessions share one copy while any of them keeps it alive.
+    // A changed file (a re-saved custom table) gets a fresh load.
+    struct CachedKeymap
+    {
+        std::weak_ptr<const Keymap> table;
+        std::filesystem::file_time_type write_time;
+        std::uintmax_t size = 0;
+    };
+    static std::mutex cache_mutex;
+    static std::unordered_map<std::string, CachedKeymap> cache;
+    std::error_code error;
+    const auto write_time = std::filesystem::last_write_time(file, error);
+    const auto size = error ? 0 : std::filesystem::file_size(file, error);
+    const bool cacheable = !error;
+    const std::string cache_key = metasequoia::path_to_utf8(file);
+    std::lock_guard cache_lock(cache_mutex);
+    if (cacheable)
+    {
+        const auto cached = cache.find(cache_key);
+        if (cached != cache.end() && cached->second.write_time == write_time && cached->second.size == size)
+        {
+            if (auto table = cached->second.table.lock())
+                return table;
+        }
+    }
+
     auto result = std::make_shared<Keymap>();
     std::ifstream input(file);
     std::string line;
@@ -176,6 +204,8 @@ SharedKeymap load_helpcode_keymap(const std::filesystem::path &resources, const 
             continue;
         (*result)[line.substr(0, pos)] = code;
     }
+    if (cacheable)
+        cache[cache_key] = CachedKeymap{result, write_time, size};
     return result;
 }
 

@@ -37,6 +37,11 @@ class QuanpinEngine
     }
 
   private:
+    // Sessions install their configured table right after construction; the default schema
+    // is only read if a helpcode query arrives before that.
+    const HelpcodeUtils::Keymap *helpcode_keymap();
+
     QuanpinDictionary dictionary_;
+    std::filesystem::path helpcode_resources_;
     HelpcodeUtils::SharedKeymap helpcodes_;
 };

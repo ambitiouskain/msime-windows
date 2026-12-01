@@ -8,12 +8,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
-#include <cstdio>
 
 namespace
 {
@@ -143,33 +143,8 @@ int run_test()
                 .candidates.empty(),
             "Super-jianpin accepted non-letter input.");
 
-    require(metasequoia::local_modes::jianpin_ranking_context("nh", SchemeType::Quanpin) == "n'h" &&
-                metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin,
-                                                                  GetXiaoheShuangpinProfile()) == "n'sh" &&
-                metasequoia::local_modes::jianpin_ranking_context("ns", SchemeType::Shuangpin,
-                                                                  GetXiaoheShuangpinProfile()) == "n's" &&
-                metasequoia::local_modes::jianpin_ranking_context("vi", SchemeType::Shuangpin,
-                                                                  GetXiaoheShuangpinProfile()) == "zh'ch" &&
-                metasequoia::local_modes::jianpin_ranking_context("ne", SchemeType::Shuangpin,
-                                                                  GetShoudaoShuangpinProfile()) == "n'sh" &&
-                metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin,
-                                                                  GetShoudaoShuangpinProfile()) == "n'u" &&
-                metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin,
-                                                                  GetZiranmaShuangpinProfile()) == "n'sh" &&
-                metasequoia::local_modes::jianpin_ranking_context("nu", SchemeType::Shuangpin,
-                                                                  GetMicrosoftShuangpinProfile()) == "n'sh",
-            "Super-jianpin did not decode the supported Shuangpin initial maps.");
-    const auto xiaohe_nu = metasequoia::local_modes::query_jianpin("nu", SchemeType::Shuangpin, complete / "msime.db",
-                                                                   50, GetXiaoheShuangpinProfile());
-    const auto xiaohe_ns = metasequoia::local_modes::query_jianpin("ns", SchemeType::Shuangpin, complete / "msime.db",
-                                                                   50, GetXiaoheShuangpinProfile());
-    const auto shoudao_ne = metasequoia::local_modes::query_jianpin("ne", SchemeType::Shuangpin, complete / "msime.db",
-                                                                    50, GetShoudaoShuangpinProfile());
-    require(contains(xiaohe_nu.candidates, "你说") && !contains(xiaohe_nu.candidates, "你思") &&
-                contains(xiaohe_ns.candidates, "你思") && !contains(xiaohe_ns.candidates, "你说") &&
-                contains(shoudao_ne.candidates, "你说"),
-            "Ambiguous Shuangpin super-jianpin inputs were not distinguished by canonical initials.");
-
+    require(metasequoia::local_modes::jianpin_ranking_context("nh", SchemeType::Quanpin) == "n'h",
+            "Full-pinyin initial ranking context changed.");
     const std::filesystem::path missing = root / "missing" / "msime.db";
     const auto missing_result = metasequoia::local_modes::query_jianpin("nh", SchemeType::Quanpin, missing, 50);
     require(missing_result.candidates.empty() && missing_result.diagnostic.has_value() &&
@@ -207,11 +182,6 @@ int run_test()
     require(!disabled.handle_character('J', true).handled && !disabled.has_composition() &&
                 disabled.local_input_mode() == metasequoia::LocalInputMode::None,
             "A disabled super-jianpin shortcut swallowed Shift+J.");
-    metasequoia::InputSession wubi(SchemeType::Wubi);
-    require(!wubi.handle_character('J', true).handled && !wubi.has_composition() &&
-                wubi.local_input_mode() == metasequoia::LocalInputMode::None,
-            "Shift+J was swallowed outside a pinyin scheme.");
-
     user_dictionary::close_default_user_database();
     metasequoia::InputSession learning(SchemeType::Quanpin);
     require(learning.set_frequency_adjustment({metasequoia::FrequencyAdjustmentMode::Pin, 1, 1}),

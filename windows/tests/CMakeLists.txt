@@ -15,6 +15,16 @@ target_include_directories(test_vim_mode PRIVATE ../src)
 target_compile_features(test_vim_mode PRIVATE cxx_std_17)
 add_test(NAME vim_mode COMMAND test_vim_mode)
 
+# Load the real DLL: header-only policy tests cannot detect mixed class layouts
+# left by a stale incremental object during activation/deactivation.
+add_executable(test_tsf_lifecycle tsf_lifecycle.cpp)
+target_compile_features(test_tsf_lifecycle PRIVATE cxx_std_17)
+target_compile_definitions(test_tsf_lifecycle PRIVATE UNICODE _UNICODE)
+target_link_libraries(test_tsf_lifecycle PRIVATE ole32 uuid)
+add_dependencies(test_tsf_lifecycle MetasequoiaImeTsf)
+add_test(NAME tsf_lifecycle COMMAND test_tsf_lifecycle "$<TARGET_FILE:MetasequoiaImeTsf>")
+set_tests_properties(tsf_lifecycle PROPERTIES TIMEOUT 30)
+
 add_executable(test_client_fallback client_fallback.cpp)
 target_include_directories(test_client_fallback PRIVATE ../src)
 target_compile_features(test_client_fallback PRIVATE cxx_std_17)

@@ -1269,6 +1269,11 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
         return KeyDownDispatchResult::Complete;
     }
 
+    if (canDefer && deferredReplayToken == 0)
+    {
+        _ArmCompositionResume(pContext, wch, KeystrokeState, *pIsEaten != FALSE);
+    }
+
     if (canDefer && *pIsEaten && (KeystrokeState.Category != CATEGORY_NONE || KeystrokeState.Function != FUNCTION_NONE))
     {
         // Give every IME-owned key a member-owned dispatch token before any
@@ -1416,14 +1421,40 @@ CMetasequoiaIME::KeyDownDispatchResult CMetasequoiaIME::_DispatchKeyDown(
             (void)ResolveKeyCaretAnchor(this, pContext, _tfClientId, keyPoint);
         }
 
+        // The spelling before this key lets the Server rebuild a session another client's
+        // activation cleared (or the one a resumed composition starts from). Only a caret at the
+        // end of the spelling is sent; the Server ignores it while its own session has input.
+        std::wstring rawBeforeKey;
+        const bool resumeKey = !_resumePendingRaw.empty();
+        if (resumeKey)
+        {
+            rawBeforeKey.swap(_resumePendingRaw);
+            Global::ModifiersDown |= FanyImePipeFlags::CompositionResume;
+        }
+        else if (_IsComposing() && _pCompositionProcessorEngine)
+        {
+            const CStringRange &buffer = _pCompositionProcessorEngine->GetKeystrokeBuffer();
+            if (buffer.Get() && buffer.GetLength() > 0 &&
+                _pCompositionProcessorEngine->GetCaretPosition() == buffer.GetLength())
+            {
+                rawBeforeKey.assign(buffer.Get(), buffer.GetLength());
+            }
+        }
+
         PerfTimer writeShmTimer;
-        WriteDataToSharedMemory(Global::Keycode, wch, Global::ModifiersDown, includeCaretAnchor ? keyPoint : nullptr, 0,
-                                L"", KeyEventPayloadWriteMask(includeCaretAnchor));
+        WriteDataToSharedMemory(Global::Keycode, wch, Global::ModifiersDown, includeCaretAnchor ? keyPoint : nullptr,
+                                static_cast<int>(rawBeforeKey.size()), rawBeforeKey,
+                                KeyEventPayloadWriteMask(includeCaretAnchor) | (rawBeforeKey.empty() ? 0u : 0b110000u));
 
         PerfTimer sendKeyEventTimer;
         const KeyEventSendResult sendResult = SendKeyEventToUIProcess(
             &requestId,
             sendInputStateAction ? static_cast<unsigned>(FanyImeInputStateShortcuts::Action::EnglishCandidates) : 0);
+        if (resumeKey && sendResult == KeyEventSendResult::Sent)
+        {
+            _resumeEditRaw = std::move(rawBeforeKey);
+            _resumeRequestId = requestId;
+        }
         if (KeystrokeState.Function == FUNCTION_TOGGLE_ENGLISH_CANDIDATES)
             KeystrokeState.Function = FUNCTION_CANCEL;
         if (KeystrokeState.Function == FUNCTION_TOGGLE_CHARACTER_SET)

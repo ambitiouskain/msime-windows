@@ -1,39 +1,35 @@
 // 候选页的构建与发布：按输入模式查候选（PrepareCandidateList）、组页并发布给候选窗，
 // 以及调频用的排序键和翻页时的候选扩展。
-#include "ipc/event_listener_internal.h"
-#include <Windows.h>
-#include <string>
-#include <algorithm>
-#include <chrono>
-#include <cctype>
-#include <cstdint>
-#include <utility>
+#include "cloud/cloud_translation.h"
+#include "cloud/translation_gloss.h"
+#include "config/ime_config.h"
+#include "engine/common/helpcode_utils.h"
+#include "engine/local_modes/date_time_query.h"
+#include "engine/local_modes/jianpin_query.h"
+#include "engine/local_modes/quick_phrase_query.h"
+#include "engine/local_modes/symbol_query.h"
+#include "engine/local_modes/v_mode_query.h"
+#include "engine/quanpin/quanpin_query.h"
+#include "engine/shuangpin/shuangpin_profile.h"
+#include "engine/user_dictionary/user_dictionary_journal.h"
+#include "english/english_ime.h"
+#include "global/globals.h"
 #include "ipc.h"
 #include "ipc/candidate_expansion_policy.h"
 #include "ipc/candidate_ui_owner.h"
+#include "ipc/date_time_candidates.h"
+#include "ipc/event_listener_internal.h"
 #include "ipc/input_key_policy.h"
-#include "utils/common_utils.h"
-#include "utils/hanzi_pinyin.h"
-#include <utf8.h>
-#include "global/globals.h"
-#include "engine/common/helpcode_utils.h"
-#include "engine/quanpin/quanpin_query.h"
-#include "engine/user_dictionary/user_dictionary_journal.h"
-#include "cloud/cloud_translation.h"
-#include "english/english_ime.h"
-#include "config/ime_config.h"
-#include "ai/jev_candidate_policy.h"
-#include "settings/collocation_model.h"
-#include "engine/local_modes/quick_phrase_query.h"
-#include "engine/local_modes/date_time_query.h"
-#include "engine/local_modes/emoji_query.h"
-#include "engine/local_modes/kaomoji_query.h"
-#include "engine/local_modes/symbol_query.h"
-#include "engine/local_modes/jianpin_query.h"
-#include "engine/local_modes/v_mode_query.h"
-#include "engine/shuangpin/shuangpin_profile.h"
-#include "mixed/date_time_candidates.h"
 #include "log/candidate_diag_log.h"
+#include "utils/common_utils.h"
+#include <Windows.h>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <utf8.h>
+#include <utility>
 
 using namespace event_listener_detail;
 
@@ -55,57 +51,10 @@ std::string g_candidate_translation_scope;
 
 bool BuildTranslationQuery(const WordItem &item, EnglishIme::TranslationQuery &query)
 {
-    // Dictionary keys remain simplified even when the visible candidate is
-    // converted to traditional Chinese at render/commit time.
-    const std::string visible = item.word;
-    if (visible.empty())
+    if (!CloudTranslation::IsCloudTranslatableChinese(item.word))
         return false;
-    if (item.source == CandidateSource::Emoji || item.source == CandidateSource::Kaomoji ||
-        item.source == CandidateSource::Symbol || item.source == CandidateSource::DateTime)
-        return false;
-    if (item.source == CandidateSource::EnglishDictionary && !item.pinyin.empty())
-    {
-        query = {item.pinyin, EnglishIme::TranslationDirection::EnglishToChinese};
-        return true;
-    }
-
-    bool has_ascii_letter = false;
-    bool english = true;
-    std::string normalized;
-    normalized.reserve(visible.size());
-    for (const unsigned char ch : visible)
-    {
-        if (ch >= 'A' && ch <= 'Z')
-        {
-            normalized.push_back(static_cast<char>(ch + ('a' - 'A')));
-            has_ascii_letter = true;
-        }
-        else if (ch >= 'a' && ch <= 'z')
-        {
-            normalized.push_back(static_cast<char>(ch));
-            has_ascii_letter = true;
-        }
-        else if (ch == ' ' || ch == '-' || ch == '\'')
-        {
-            normalized.push_back(static_cast<char>(ch));
-        }
-        else
-        {
-            english = false;
-            break;
-        }
-    }
-    if (english && has_ascii_letter)
-    {
-        query = {std::move(normalized), EnglishIme::TranslationDirection::EnglishToChinese};
-        return true;
-    }
-    if (HelpcodeUtils::count_han_chars(visible) > 0)
-    {
-        query = {visible, EnglishIme::TranslationDirection::ChineseToEnglish};
-        return true;
-    }
-    return false;
+    query = {item.word, EnglishIme::TranslationDirection::ChineseToEnglish};
+    return true;
 }
 
 bool IsQuickPhraseInput(const std::string &raw)
@@ -290,10 +239,7 @@ std::string BuildCurrentCandidatePage()
     // 徽标开启时才解析模型包的来源标签，每次组页解析一次，不逐候选查。标签由目录条目
     // 自己声明（万象/八股/墨奇），各家互不冒名；激活值留空时不产生整句候选，徽章分支
     // 不会被走到。
-    const std::string collocation_badge =
-        show_sentence_source_badge
-            ? " 〔" + std::string(collocation::BadgeForModel(GetConfiguredAssocSentenceCollocationModel())) + "〕"
-            : std::string();
+    const std::string collocation_badge = " 〔整句〕";
 
     const int start = ui.current_page_start();
     const int loop = ui.current_page_count();
@@ -316,16 +262,7 @@ std::string BuildCurrentCandidatePage()
             // the marker suffix.
             view.text += "*";
         }
-        if (radical_mode)
-        {
-            // U 模式：候选上反显该字的注音；扩展区字没有注音时留空，属可接受降级。
-            const std::string pinyin = HanziPinyin::Annotate(item.word);
-            if (!pinyin.empty())
-            {
-                view.annotation = " " + pinyin;
-            }
-        }
-        else if (item.source == CandidateSource::Generated && show_helpcodes)
+        if (item.source == CandidateSource::Generated && show_helpcodes)
         {
             // Generated whole-sentence candidates carry the raw spelling in
             // item.pinyin.  When helpcodes are enabled, do not expose that
@@ -340,18 +277,7 @@ std::string BuildCurrentCandidatePage()
             item.source != CandidateSource::Kaomoji && item.source != CandidateSource::Symbol &&
             item.source != CandidateSource::DateTime && item.source != CandidateSource::Generated)
             view.annotation = g_inputSession->get_helpcode_annotation(item.word, uppercase_all_helpcodes);
-        if (!IsCandidateSubPageActive() && item.word == JevSelectionWord() && Jev::IsPoolSource(item) &&
-            item.fixed_position == 0)
-            view.badge = " 〔Jev〕";
-        else if (item.source == CandidateSource::CloudSuggestion)
-            view.badge = " ☁️";
-        else if (item.source == CandidateSource::AiSuggestion)
-            view.badge = ai_badge;
-        // 整句来源标签与设置页名称保持一致，方便同时比较四个来源。两家选中同一句时只剩一行，
-        // 标签归先保留下来的来源；开启去重补位后，其余来源会改为显示自己的下一条不同结果。
-        // Generated/Fallback 也被原样上屏、英文、日期等合成候选借用，只有引擎标了整句联想的才挂标签。
-        // 设置页可整体关闭这组标签，候选本身和排序不受影响。
-        else if (show_sentence_source_badge)
+        if (show_sentence_source_badge)
         {
             if (item.source == CandidateSource::Generated && item.sentence_association)
                 view.badge = " 〔Trigram〕";
@@ -440,6 +366,7 @@ void PrepareCandidateTranslationRequest()
     {
         g_candidate_translation_scope = scope;
         g_candidate_translation_glosses.clear();
+        g_candidate_translation_signature.clear();
     }
 
     std::vector<EnglishIme::TranslationQuery> queries;
@@ -463,7 +390,8 @@ void PrepareCandidateTranslationRequest()
         return;
     g_candidate_translation_signature = std::move(signature);
     CloudTranslation::Clear();
-    EnglishIme::RequestTranslations(std::move(queries), GetConfiguredTencentTmt().target_language == "en");
+    EnglishIme::RequestTranslations(std::move(queries),
+                                    true); // english.db stores Japanese glosses in this localized build.
 }
 
 // Copy the page the worker just finished into an immutable snapshot for the UI thread. This is the single publish
@@ -502,7 +430,7 @@ namespace event_listener_detail
 {
 void RefreshCandidatePageUi(bool show_window)
 {
-    RefreshJevSelection();
+    ;
     PrepareCandidateTranslationRequest();
     const std::string candidate_string = BuildCurrentCandidatePage();
     // Host-drawn UI wants plain words (Microsoft IME style), not helpcodes.
@@ -777,18 +705,7 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     {
         items = OrderedDateTimeCandidates(current_input.substr(1));
     }
-    else if (IsEmojiInput(current_input))
-    {
-        items = metasequoia::local_modes::query_emoji(current_input.substr(1), g_inputSession->current_scheme_type(),
-                                                      10, ConfiguredShuangpinProfile())
-                    .candidates;
-    }
-    else if (IsKaomojiInput(current_input))
-    {
-        items = metasequoia::local_modes::query_kaomoji(current_input.substr(1), g_inputSession->current_scheme_type(),
-                                                        10, ConfiguredShuangpinProfile())
-                    .candidates;
-    }
+
     else if (IsSymbolInput(current_input))
     {
         // 一个分组可以有上百个符号（jt 箭头 148 个），整组都放进列表，靠翻页看全。
@@ -858,50 +775,9 @@ void PrepareCandidateList(uint64_t client_id, uint64_t activation_epoch)
     PublishCandidateUiOwner(client_id, activation_epoch);
     const double uiMs = segment.Split();
 
-    const SchemeType scheme = g_inputSession->current_scheme_type();
     g_dedicated_english_answer_pending = false;
-    if (g_english_input_mode)
-    {
-        UpdateEnglishInput(current_input, client_id, activation_epoch, true);
-        g_dedicated_english_answer_pending = !current_input.empty() && EnglishIme::IsRunning();
-    }
-    else if (IsYModeInput(current_input))
-    {
-        UpdateEnglishInput(current_input.substr(1), client_id, activation_epoch, true);
-        g_dedicated_english_answer_pending = EnglishIme::IsRunning();
-    }
-    else
-    {
-        UpdateEnglishInput("");
-    }
-    const double englishMs = segment.Split();
-
-    // 混输的英文、emoji、颜文字、日期时间交给同一条后台线程（MixedCandidates），查完一次合并。
-    // 快捷短语不在这里：它要跟着翻页扩展重新放置，已经在上面同步混进去了。
-    MixedCandidates::Request mixed;
-    if (!g_english_input_mode && !IsSpecialModeCompositionActive(current_input) &&
-        GetConfiguredMixedCandidatesEnabled() && (scheme == SchemeType::Quanpin || scheme == SchemeType::Shuangpin) &&
-        !GlobalIme::composition.creating_word.active)
-    {
-        mixed.english = GetConfiguredEnglishCandidatesEnabled();
-        mixed.english_min_prefix = static_cast<size_t>(GetConfiguredEnglishMixedInputMinChars());
-        mixed.english_first_page_count = static_cast<size_t>(GetConfiguredEnglishMixedInputFirstPageCount());
-        // emoji 和符号按整串编码精确匹配，光标前缀截断时整串不是用户要的编码。
-        mixed.emoji = GetConfiguredEmojiMixedInputEnabled() && g_inputSession->prefix_end() == current_input.size();
-        mixed.kaomoji = GetConfiguredKaomojiMixedInputEnabled();
-        if (GetConfiguredSymbolMixedInputEnabled() && g_inputSession->prefix_end() == current_input.size())
-            mixed.symbol_codes = SymbolMixedCodes(current_input, scheme);
-        if (GetConfiguredDateTimeCandidatesEnabled() && g_inputSession->prefix_end() == current_input.size())
-            mixed.date_time_keyword = DateTimeMixedKeyword(current_input, scheme);
-        if (mixed.english || mixed.emoji || mixed.kaomoji || !mixed.symbol_codes.empty() ||
-            !mixed.date_time_keyword.empty())
-        {
-            mixed.input = current_input;
-            mixed.scheme = scheme;
-        }
-    }
-    UpdateMixedInput(std::move(mixed), client_id, activation_epoch);
-    const double mixedMs = segment.Split();
+    const double englishMs = 0;
+    const double mixedMs = 0;
 
     CAND_DIAG_LOGF(L"candidate build total_ms={:.1f} query_ms={:.1f} fixed_pos_ms={:.1f} branch_ms={:.1f} "
                    L"ui_ms={:.1f} english_ms={:.1f} mixed_ms={:.1f} items={}",

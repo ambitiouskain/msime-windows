@@ -61,8 +61,8 @@ struct ToolbarIcon
 
 // ftb/default.html after the preview strips #en, #fullwidth and #puncEn.
 const ToolbarIcon kToolbarIcons[] = {
-    {0xE982, L"中", -1}, {0xEC46, L"半", 0}, {0xF111, L"。", 1}, {0xE88D, L"简", 2},
-    {0xE76E, L"表", 3},  {0xE765, L"键", 4}, {0xE713, L"设", 5},
+    {0xE982, L"中", -1}, {0xEC46, L"半", 0}, {0xF111, L"。", 1},
+    {0xE88D, L"简", 2},  {0xE765, L"键", 3}, {0xE713, L"设", 4},
 };
 } // namespace
 

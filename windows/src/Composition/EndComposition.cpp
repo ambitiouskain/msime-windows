@@ -1,7 +1,7 @@
-#include "Private.h"
-#include "Globals.h"
 #include "EditSession.h"
+#include "Globals.h"
 #include "MetasequoiaIME.h"
+#include "Private.h"
 #include "stats_collector.h"
 #include <debugapi.h>
 #include <fmt/xchar.h>
@@ -153,7 +153,6 @@ void CMetasequoiaIME::_TerminateComposition(TfEditCookie ec, _In_ ITfContext *pC
         {
             _pComposition->Release();
             _pComposition = nullptr;
-            _voiceCompositionActive = false;
             uint64_t nextEpoch = _compositionEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
             if (nextEpoch == 0)
             {

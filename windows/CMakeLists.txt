@@ -144,7 +144,6 @@ add_library(${PROJECT_NAME} SHARED
     # IPC
     "./src/IPC/Ipc.cpp"
     "./src/IPC/Ipc.h"
-    "./src/IPC/VoiceCompositionPipe.h"
     # Key
     "./src/Key/DeferredKeyFailurePolicy.h"
     "./src/Key/KeyEventSink.cpp"
@@ -195,6 +194,18 @@ add_library(${PROJECT_NAME} SHARED
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE fmt::fmt-header-only)
+
+# Keep every TIP object on the same class/contract layout even when a localized
+# MSVC /showIncludes parser fails to record dependencies in an existing Ninja tree.
+file(GLOB_RECURSE MSIME_TSF_LAYOUT_HEADERS CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../engine/contracts/*.h")
+get_target_property(MSIME_TSF_SOURCES ${PROJECT_NAME} SOURCES)
+foreach(source IN LISTS MSIME_TSF_SOURCES)
+    if(source MATCHES "\\.(cpp|cc|cxx)$")
+        set_property(SOURCE "${source}" APPEND PROPERTY OBJECT_DEPENDS "${MSIME_TSF_LAYOUT_HEADERS}")
+    endif()
+endforeach()
 
 set_property(TARGET ${PROJECT_NAME} PROPERTY
     MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

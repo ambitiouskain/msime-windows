@@ -87,7 +87,7 @@ int main()
     CHECK(std::string((std::istreambuf_iterator<char>(fixture)), {}) == Fixture());
     auto values = Defaults();
     auto resolved = Resolve(values);
-    CHECK(resolved.Match('E', 3) == Action::EnglishCandidates);
+    CHECK(resolved.Match('E', 3) == static_cast<Action>(0));
     CHECK(resolved.Match(0x20, 3) == Action::FullWidth);
     CHECK(resolved.Match(0xbe, 2) == Action::Punctuation);
     for (const auto &key : NamedKeys)
@@ -98,7 +98,7 @@ int main()
         CHECK(!Parse(value, binding) && binding.key == 0);
     for (const auto &rule : Reserved)
         CHECK(!Validate(2, rule.binding, values).empty());
-    CHECK(!Validate(2, "Ctrl+Shift+KeyE", values).empty());
+    CHECK(Validate(2, "Ctrl+Shift+KeyE", values).empty());
     CHECK(!Validate(2, "Ctrl+Shift+Space", values).empty());
     values[0] = "";
     values[1] = "Ctrl+Shift+KeyG";

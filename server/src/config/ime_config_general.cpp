@@ -1,10 +1,8 @@
 // 通用功能开关：诊断日志、输入统计、中英与表情混输、候选翻译、云候选、整句联想、各工具模式与剪贴板历史。
 #include "config/ime_config_internal.h"
+#include "engine/contracts/v_mode_input.h"
 #include <atomic>
 #include <string>
-#include "clipboard/clipboard_history.h"
-#include "engine/contracts/v_mode_input.h"
-#include "statistics/stats_store.h"
 
 using namespace ime_config_detail;
 
@@ -36,15 +34,13 @@ bool SetConfiguredTsfDiagnosticLogEnabled(bool enabled)
 
 bool GetConfiguredStatisticsEnabled()
 {
-    return g_statistics_enabled.load(std::memory_order_relaxed);
+    return false;
 }
 
 bool SetConfiguredStatisticsEnabled(bool enabled)
 {
-    if (!WriteConfiguredValue("statistics", "enabled", enabled ? "true" : "false"))
-        return false;
-    g_statistics_enabled.store(enabled, std::memory_order_relaxed);
-    return true;
+    (void)enabled;
+    return false;
 }
 
 const std::string &GetConfiguredStatisticsRetention()
@@ -54,14 +50,8 @@ const std::string &GetConfiguredStatisticsRetention()
 
 bool SetConfiguredStatisticsRetention(const std::string &retention)
 {
-    // 先校验后落盘：非法枚举不写文件也不动内存值，设置页的请求会被静默拒绝。
-    MsimeStats::Retention parsed = MsimeStats::Retention::Forever;
-    if (!MsimeStats::ParseRetention(retention, parsed))
-        return false;
-    if (!WriteConfiguredValue("statistics", "retention", EscapeTomlBasicString(retention)))
-        return false;
-    g_statistics_retention = retention;
-    return true;
+    (void)retention;
+    return false;
 }
 
 bool GetConfiguredEnglishCandidatesEnabled()
@@ -150,7 +140,7 @@ bool SetConfiguredEnglishMixedInputFirstPageCount(int count)
 
 bool GetConfiguredEmojiMixedInputEnabled()
 {
-    return g_emoji_mixed_input_enabled;
+    return false;
 }
 
 bool SetConfiguredEmojiMixedInputEnabled(bool enabled)
@@ -165,7 +155,7 @@ bool SetConfiguredEmojiMixedInputEnabled(bool enabled)
 
 bool GetConfiguredKaomojiMixedInputEnabled()
 {
-    return g_kaomoji_mixed_input_enabled;
+    return false;
 }
 
 bool SetConfiguredKaomojiMixedInputEnabled(bool enabled)
@@ -239,8 +229,9 @@ bool SetConfiguredAssocSentenceGoogle(bool enabled)
 
 bool GetConfiguredAssocSentenceNeuralDesktop()
 {
-    return g_assoc_sentence_neural_desktop;
+    return false;
 }
+
 bool SetConfiguredAssocSentenceNeuralDesktop(bool enabled)
 {
     if (!WriteConfiguredValue("association", "sentence_neural_desktop", enabled ? "true" : "false"))
@@ -253,8 +244,9 @@ bool SetConfiguredAssocSentenceNeuralDesktop(bool enabled)
 
 bool GetConfiguredAssocSentenceNeuralKeyboard()
 {
-    return g_assoc_sentence_neural_keyboard;
+    return false;
 }
+
 bool SetConfiguredAssocSentenceNeuralKeyboard(bool enabled)
 {
     if (!WriteConfiguredValue("association", "sentence_neural_keyboard", enabled ? "true" : "false"))
@@ -366,7 +358,7 @@ bool SetConfiguredAssocSentenceSourceBadge(bool enabled)
 
 bool GetConfiguredRadicalModeEnabled()
 {
-    return g_radical_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredRadicalModeEnabled(bool enabled)
@@ -381,7 +373,7 @@ bool SetConfiguredRadicalModeEnabled(bool enabled)
 
 bool GetConfiguredQuickPhraseEnabled()
 {
-    return g_quick_phrase_enabled;
+    return false;
 }
 
 bool SetConfiguredQuickPhraseEnabled(bool enabled)
@@ -396,7 +388,7 @@ bool SetConfiguredQuickPhraseEnabled(bool enabled)
 
 bool GetConfiguredQuickPhraseCandidatesEnabled()
 {
-    return g_quick_phrase_candidates_enabled;
+    return false;
 }
 
 bool SetConfiguredQuickPhraseCandidatesEnabled(bool enabled)
@@ -411,7 +403,7 @@ bool SetConfiguredQuickPhraseCandidatesEnabled(bool enabled)
 
 bool GetConfiguredQuickPhraseFrequencyEnabled()
 {
-    return g_quick_phrase_frequency_enabled;
+    return false;
 }
 
 bool SetConfiguredQuickPhraseFrequencyEnabled(bool enabled)
@@ -426,7 +418,7 @@ bool SetConfiguredQuickPhraseFrequencyEnabled(bool enabled)
 
 bool GetConfiguredMixedCandidatesEnabled()
 {
-    return g_mixed_candidates_enabled;
+    return false;
 }
 
 bool SetConfiguredMixedCandidatesEnabled(bool enabled)
@@ -441,7 +433,7 @@ bool SetConfiguredMixedCandidatesEnabled(bool enabled)
 
 bool GetConfiguredDateTimeCandidatesEnabled()
 {
-    return g_date_time_candidates_enabled;
+    return false;
 }
 
 bool SetConfiguredDateTimeCandidatesEnabled(bool enabled)
@@ -456,7 +448,7 @@ bool SetConfiguredDateTimeCandidatesEnabled(bool enabled)
 
 bool GetConfiguredDateTimeMenuEnabled()
 {
-    return g_date_time_menu_enabled;
+    return false;
 }
 
 bool SetConfiguredDateTimeMenuEnabled(bool enabled)
@@ -471,7 +463,7 @@ bool SetConfiguredDateTimeMenuEnabled(bool enabled)
 
 bool GetConfiguredDateTimeModeEnabled()
 {
-    return g_date_time_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredDateTimeModeEnabled(bool enabled)
@@ -486,7 +478,7 @@ bool SetConfiguredDateTimeModeEnabled(bool enabled)
 
 bool GetConfiguredEmojiModeEnabled()
 {
-    return g_emoji_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredEmojiModeEnabled(bool enabled)
@@ -501,7 +493,7 @@ bool SetConfiguredEmojiModeEnabled(bool enabled)
 
 bool GetConfiguredKaomojiModeEnabled()
 {
-    return g_kaomoji_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredKaomojiModeEnabled(bool enabled)
@@ -531,7 +523,7 @@ bool SetConfiguredSymbolModeEnabled(bool enabled)
 
 bool GetConfiguredJianpinModeEnabled()
 {
-    return g_jianpin_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredJianpinModeEnabled(bool enabled)
@@ -546,7 +538,7 @@ bool SetConfiguredJianpinModeEnabled(bool enabled)
 
 bool GetConfiguredYModeEnabled()
 {
-    return g_y_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredYModeEnabled(bool enabled)
@@ -561,7 +553,7 @@ bool SetConfiguredYModeEnabled(bool enabled)
 
 bool GetConfiguredRModeEnabled()
 {
-    return g_r_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredRModeEnabled(bool enabled)
@@ -576,7 +568,7 @@ bool SetConfiguredRModeEnabled(bool enabled)
 
 bool GetConfiguredVModeEnabled()
 {
-    return g_v_mode_enabled;
+    return false;
 }
 
 bool SetConfiguredVModeEnabled(bool enabled)
@@ -606,21 +598,7 @@ std::wstring FormatVModeWorkerPayload()
 
 bool GetConfiguredClipboardHistoryEnabled()
 {
-    return g_clipboard_history_enabled;
-}
-
-bool SetConfiguredClipboardHistoryEnabled(bool enabled)
-{
-    if (!WriteConfiguredValue("utility", "clipboard_history", enabled ? "true" : "false"))
-    {
-        return false;
-    }
-    const bool was_enabled = g_clipboard_history_enabled;
-    g_clipboard_history_enabled = enabled;
-    if (was_enabled && !enabled)
-        ClipboardHistory::Clear();
-    ClipboardMonitor::Sync(enabled);
-    return true;
+    return false;
 }
 
 bool GetConfiguredLanguageBarEnabled()

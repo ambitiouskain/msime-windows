@@ -3,6 +3,14 @@
 // event_listener*.cpp 之间共享的内部声明：拆分前同在 event_listener.cpp 里、现在跨文件使用的状态、类型与函数。
 // 只给 server/src/ipc/event_listener*.cpp 包含，其他地方不要引用。
 
+#include "engine/contracts/v_mode_input.h"
+#include "ipc.h"
+#include "ipc/async_request_origin.h"
+#include "ipc/candidate_selection_policy.h"
+#include "ipc/candidate_ui_owner.h"
+#include "ipc/event_listener.h"
+#include "ipc/lost_composition_guard.h"
+#include "window/caret_state_indicator_policy.h"
 #include <Windows.h>
 #include <cstddef>
 #include <cstdint>
@@ -12,13 +20,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include "ipc.h"
-#include "ipc/async_request_origin.h"
-#include "ipc/candidate_selection_policy.h"
-#include "ipc/candidate_ui_owner.h"
-#include "ipc/event_listener.h"
-#include "engine/contracts/v_mode_input.h"
-#include "window/caret_state_indicator_policy.h"
 
 // IPC logging is compiled out. The macros still have to *mention* their arguments, otherwise every
 // parameter of the log helpers below is unreferenced (C4100). sizeof keeps the arguments in an
@@ -30,9 +31,6 @@ template <typename... Args> int FanyIpcDiscardLogArgs(const Args &...);
 
 namespace event_listener_detail
 {
-void ClearJevSelection();
-void RefreshJevSelection();
-const std::string &JevSelectionWord();
 using AsyncRequestOrigin = FanyImeIpc::AsyncRequestOrigin;
 
 extern bool g_quick_phrase_triggered;
@@ -51,6 +49,11 @@ extern std::shared_ptr<IInputSession> g_r_mode_original_session;
 // config drops it, since a scheme or profile change makes it stale.
 extern std::shared_ptr<IInputSession> g_language_cycle_parked_session;
 extern bool g_english_input_mode;
+// Worker thread only. The client whose keys built the current composition, and
+// the spelling an activation change cleared from under it (see
+// LostCompositionGuard).
+extern uint64_t g_composition_owner_client;
+extern FanyImeIpc::LostCompositionGuard g_lost_composition;
 // Glosses are a cache keyed by TranslationIdentity, not the current page's
 // results: the next keystroke's page mostly repeats the same words, and
 // rebuilding it without their glosses first shrank every row, then grew it back
@@ -120,20 +123,9 @@ void ForgetClientStatusSnapshot(uint64_t client_id);
 int RecallClientStatusSnapshot(uint64_t client_id);
 void PostCaretStateBadge(FanyImeUi::CaretStateBadge badge, int x, int y);
 
-void UpdateCloudInput(const std::string &input, uint64_t client_id = 0, uint64_t activation_epoch = 0);
-void UpdateEnglishInput(const std::string &input, uint64_t client_id = 0, uint64_t activation_epoch = 0,
-                        bool dedicated_mode = false);
 // 混输（英文、emoji、颜文字、日期时间）的查询请求；request.input 为空表示取消。
-void UpdateMixedInput(MixedCandidates::Request request, uint64_t client_id = 0, uint64_t activation_epoch = 0);
-void UpdateAiInput(const std::string &identity, uint64_t client_id = 0, uint64_t activation_epoch = 0);
-AsyncRequestOrigin FindCloudRequestOrigin(const std::string &input, uint64_t generation);
-AsyncRequestOrigin FindEnglishRequestOrigin(const std::string &input, uint64_t generation);
-AsyncRequestOrigin FindMixedRequestOrigin(const std::string &input, uint64_t generation);
-AsyncRequestOrigin FindAiRequestOrigin(const std::string &input, uint64_t generation);
 std::string CandidateTextForOutput(const std::string &text);
 // 每个按键包到达时调用：记下它是否来自密码 / PIN 输入框，并在宿主或焦点会话变化时清空 AI 上下文。
-void NoteAiContextKeySource(uint64_t client_id, uint64_t activation_epoch, bool sensitive_field);
-void AppendAiContext(const std::string &committed_word);
 std::wstring BuildCreateWordPipePayload(const std::string &remaining_raw_input_with_cases,
                                         const std::string &current_word);
 // segmented_pinyin 定下来之后调用：双拼组合时把原串切分和全拼切分记进 GlobalIme::composition，
@@ -260,14 +252,7 @@ void ClearState();
 void ProcessSelectionKey(UINT keycode, uint64_t client_id, uint64_t activation_epoch, int forced_index_in_page = -1,
                          bool count_first_word = true);
 void WaitForCandidateRenderSync(UINT keycode);
-void ApplyCloudCandidate(const std::string &candidate, const std::string &pinyin, uint64_t generation,
-                         const std::optional<metasequoia::OnlineQuery> &query);
-void ApplyRescoredOrder();
-void ApplyAiCandidate(const std::string &candidate, const std::string &identity, uint64_t generation,
-                      const std::optional<metasequoia::OnlineQuery> &query);
-void ApplyEnglishCandidates(std::vector<WordItem> candidates, const std::string &input, uint64_t generation);
 void ApplyCandidateTranslations(std::vector<EnglishIme::TranslationResult> results, uint64_t generation, bool merge);
-void ApplyMixedCandidates(MixedCandidates::Result result, const std::string &input, uint64_t generation);
 void EnqueueStoreUserPhraseTask(const std::string &pinyin, const std::string &word, bool pinyin_is_canonical = false);
 bool ResolveCandidateItem(int one_based_index, WordItem &item);
 bool SendCurrentDataToClient(uint64_t client_id, uint64_t activation_epoch, uint64_t request_id);

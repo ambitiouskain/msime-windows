@@ -1,16 +1,16 @@
 // 升级时以安装包出厂模板为骨架重建用户配置：模板合并、凭证兜底重放、损坏配置的留证与抢救，
 // 以及旧 ACP 乱码目录的配置找回。
+#include "cloud/translation_gloss.h"
 #include "config/ime_config_internal.h"
-#include <fmt/xchar.h>
 #include <Windows.h>
 #include <filesystem>
+#include <fmt/xchar.h>
 #include <map>
 #include <set>
 #include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
-#include "voice-input/voice_providers.h"
 
 using namespace ime_config_detail;
 
@@ -32,11 +32,14 @@ bool AssignmentHoldsRealCredential(const std::string &assignment_id, const std::
 {
     const size_t separator = assignment_id.find('\x01');
     const std::string key = separator == std::string::npos ? assignment_id : assignment_id.substr(separator + 1);
+    const std::string section = separator == std::string::npos ? std::string() : assignment_id.substr(0, separator);
+    if (!((section == "azure_translator" && key == "key") || (section == "selfhost_translation" && key == "api_key")))
+        return false;
     if (!IsCredentialKey(key))
     {
         return false;
     }
-    return !VoiceInput::IsPlaceholderToken(UnquoteTomlScalar(raw_value));
+    return CloudTranslation::IsUsableSecret(UnquoteTomlScalar(raw_value));
 }
 
 // 把用户填过真值的凭证逐条重放到 text 上：有键改值，无键则在其分节里插入。幂等——重放已经等于
@@ -69,6 +72,7 @@ bool KeepsPreviousDefaultOnUpgrade(const std::string &assignment_id)
     static const std::set<std::string> kIds = {
         MakeTomlAssignmentId("general", "emoji_mixed_input"),
         MakeTomlAssignmentId("general", "candidate_translations"),
+        MakeTomlAssignmentId("general", "cloud_candidates"),
         MakeTomlAssignmentId("input", "default_ime_mode"),
         MakeTomlAssignmentId("appearance", "candidate_window_layout"),
         MakeTomlAssignmentId("appearance", "candidate_skin"),
@@ -89,6 +93,20 @@ bool KeepsPreviousDefaultOnUpgrade(const std::string &assignment_id)
 std::string MergeTomlIntoTemplate(const std::string &template_text, std::map<std::string, std::string> user_values,
                                   const std::map<std::string, std::string> &baseline_values)
 {
+    // Decide legacy provider before the new Azure default is inserted by the template.
+    const auto provider_id = MakeTomlAssignmentId("translation", "provider");
+    if (user_values.find(provider_id) == user_values.end())
+    {
+        const auto niutrans = user_values.find(MakeTomlAssignmentId("niutrans", "enabled"));
+        const auto custom = user_values.find(MakeTomlAssignmentId("custom_translation", "enabled"));
+        const auto tencent = user_values.find(MakeTomlAssignmentId("tencent_tmt", "enabled"));
+        if (niutrans != user_values.end() || custom != user_values.end() || tencent != user_values.end())
+        {
+            user_values[provider_id] = niutrans != user_values.end() && niutrans->second == "true" ? "\"niutrans\""
+                                       : custom != user_values.end() && custom->second == "true"   ? "\"custom\""
+                                                                                                   : "\"tencent\"";
+        }
+    }
     const auto fallback_id = MakeTomlAssignmentId("appearance", "fallback_fonts");
     if (!user_values.empty() && user_values.find(fallback_id) == user_values.end())
     {
@@ -292,8 +310,24 @@ void SyncConfigWithInstalledTemplate()
         return;
     }
 
-    const std::string merged =
+    const auto lite_backup = g_config_path.parent_path() / L"config.pre-lite.toml";
+    std::error_code backup_error;
+    if (!std::filesystem::exists(lite_backup, backup_error))
+    {
+        if (!std::filesystem::copy_file(g_config_path, lite_backup, std::filesystem::copy_options::none, backup_error))
+            return;
+    }
+    std::string merged =
         MergeTomlIntoTemplate(template_text, ParseTomlAssignments(user_text), ParseTomlAssignments(baseline_text));
+    ReplaceTomlValuePreservingFormatting(merged, "input", "schema", "\"quanpin\"");
+    ReplaceTomlValuePreservingFormatting(merged, "input", "mode", "\"chinese\"");
+    const auto merged_values = ParseTomlAssignments(merged);
+    const auto provider = merged_values.find(MakeTomlAssignmentId("translation", "provider"));
+    if (provider != merged_values.end() && provider->second != "\"azure\"" && provider->second != "\"selfhost\"")
+    {
+        ReplaceTomlValuePreservingFormatting(merged, "translation", "provider", "\"azure\"");
+        ReplaceTomlValuePreservingFormatting(merged, "translation", "online_enabled", "false");
+    }
     if (!TomlTextIsParseable(merged))
     {
         return;
